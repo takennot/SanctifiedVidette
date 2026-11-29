@@ -28,6 +28,18 @@
 #include "renderer.hpp"
 #include "scene.hpp"
 
+// todo:
+// find a niche for this engine (simulation?)
+// imgui attach & remove components in real time?
+// use flecs scheduler & phases?
+// use normal meshes for player & goal
+// physics, collision, goal completion logic
+// add roll to rotation
+// asset references should be numeric instead of strings
+// multithreading? xD
+// gpu instancing?
+// batching?
+
 namespace
 {
     void glfwErrorCallback(int code, const char* message)
@@ -246,6 +258,7 @@ int main()
             lastAction = "Scene3: pressed";
         });
 
+    // construct + activate world
     // create players, teleport them to spawn pos
     // get time. wordl time is separate time for animation, advances only when animation is enabled (can go forward & backward)
     GameWorld ecs;
@@ -253,6 +266,18 @@ int main()
     applyScene(scenes, sceneIndex, ecs, window);
     double lastTime = glfwGetTime();
 
+    // frame order
+    // Poll glfw events
+    // Begin imgui frame
+    // Draw debug ui (reads current ECS state)
+    // Build FrameCommands, dispatch action requests
+    // Apply quit / multiplayer requests
+    // Select or reset scene if requested
+    // Calculate animation factor
+    // GameWorld::update (movement + rotation)
+    // Clear oneshot requests
+    // Draw viewport 0, optionally viewport 1
+    // Draw imgui and present
     while (!glfwWindowShouldClose(window))
     {
         // this is where input state gets keyboard / mouse input

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+// for glm ops
 glm::vec3 asVec3(const Position& p)
 {
     return { p.x, p.y, p.z };

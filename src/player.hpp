@@ -4,6 +4,8 @@
 #include "input.hpp"
 #include <glm/glm.hpp>
 
+// every player with pos & orient components acts as a camera
+
 // CameraPose is a read-only snapshot for rendering (not the persistent player state)
 struct CameraPose
 {

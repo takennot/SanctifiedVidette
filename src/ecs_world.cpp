@@ -1,6 +1,7 @@
 #include "ecs_world.hpp"
 #include <cmath>
 
+// constructor + cached queries
 GameWorld::GameWorld() :
     players_(world_.query_builder<Position, Orientation, const Player>().cached().build()),
     cameras_(world_.query_builder<const Position, const Orientation, const Player>().cached().build()),
@@ -11,41 +12,48 @@ GameWorld::GameWorld() :
 
 void GameWorld::activate(const SceneData& scene)
 {
+    // remove old scene stuff
     // Destruction happens outside query iteration. Cached queries survive scene changes.
     for (auto entity : entities_)
     {
+        // delete entity from its world & destroy its components
         entity.destruct();
     }
 
+    // remove ids
     entities_.clear();
+    // prepare capacity for at least that many ids
     entities_.reserve(scene.entities.size());
 
     for (const auto& data : scene.entities)
     {
-        auto e = world_.entity();
-        e.set<Name>(data.name).set<Position>(data.position);
+        // create new entity + return an id
+        auto entity = world_.entity();
+        // add name + set its value if needed + same for pos
+        entity.set<Name>(data.name).set<Position>(data.position);
 
         if (data.player)
         {
-            e.set<Player>(*data.player).set<Orientation>(data.orientation);
+            entity.set<Player>(*data.player).set<Orientation>(data.orientation);
         }
 
         if (data.goal)
         {
-            e.add<Goal>();
+            entity.add<Goal>();
         }
 
         if (data.mesh)
         {
-            e.set<Mesh>(*data.mesh).set<Texture>(*data.texture).set<Orientation>(data.orientation).set<Scale>(data.scale);
+            entity.set<Mesh>(*data.mesh).set<Texture>(*data.texture).set<Orientation>(data.orientation).set<Scale>(data.scale);
         }
 
         if (data.rotation)
         {
-            e.set<Rotation>(*data.rotation);
+            entity.set<Rotation>(*data.rotation);
         }
 
-        entities_.push_back(e);
+        // add to the list for later cleanup
+        entities_.push_back(entity);
     }
 }
 

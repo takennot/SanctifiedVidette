@@ -76,12 +76,18 @@ SceneLoadResult parseScene(std::string_view text)
     std::istringstream input(std::string{text});
     std::string line;
     std::size_t lineNumber = 0;
+    // if empty, we are outside of entity block.
+    // if not - inside an entity block
     std::optional<EntityData> current;
+    // names is every entity name in this scene
+    // fields is keywords already seen in the current block
     std::unordered_set<std::string> names, fields;
     // prevents duplicates & checks if all reqs are done
     bool seenPlayers[2] = {false, false};
     int goals = 0, objects = 0;
 
+    // capture outside local vars by ref & return sceneloadresult by value
+    // return fail("bla bla bla") exits the parseScene()
     auto fail = [&](const std::string& why)
     {
         result.error = "Line " + std::to_string(lineNumber) + ": " + why;
@@ -122,11 +128,14 @@ SceneLoadResult parseScene(std::string_view text)
                 std::getline(stream, line);
                 line = trim(line);
 
+                // insert(line).second is a bool - if it was inserted
+                // so if it already exists, that returns false and duplicate is rejected
                 if (line.empty() || !names.insert(line).second)
                 {
                     return fail("Missing or duplicate entity name");
                 }
 
+                // construct a new EntityData inside the optional
                 current.emplace();
                 current->name.value = line;
                 fields.clear();
@@ -136,44 +145,52 @@ SceneLoadResult parseScene(std::string_view text)
                 return fail("Expected scene name or entity name");
             }
 
+            // go to next line
             continue;
         }
 
-        auto& e = *current;
+        // at this point current 100% has value because of continue above
+        // e is ref to entitydata inside it
+        auto& entityData = *current;
 
         if (type == "end")
         {
-            if (!finishLine(stream) || !fields.contains("position"))
+            if (!finishLine(stream))
             {
-                return fail("Entity needs position and an end (no arguments after end)");
+                return fail("end keyword must not have any arguments");
+            }
+
+            if (!fields.contains("position"))
+            {
+                return fail("Entity requires a position component");
             }
 
             // might change in the future actually (like playing tag gamemode)
-            if (e.player && e.goal)
+            if (entityData.player && entityData.goal)
             {
                 return fail("An entity cannot be both player and goal");
             }
 
-            if (e.player || e.goal)
+            if (entityData.player || entityData.goal)
             {
-                if (e.mesh || e.texture || e.rotation || fields.contains("scale"))
+                if (entityData.mesh || entityData.texture || entityData.rotation || fields.contains("scale"))
                 {
                     return fail("Players/goals use built-in visuals; mesh, texture, scale and rotation are for objects");
                 }
 
-                if (e.player)
+                if (entityData.player)
                 {
                     if (!fields.contains("orientation"))
                     {
                         return fail("Player needs orientation");
                     }
 
-                    if (seenPlayers[e.player->index])
+                    if (seenPlayers[entityData.player->index])
                     {
                         return fail("Duplicate player index");
                     }
 
-                    seenPlayers[e.player->index] = true;
+                    seenPlayers[entityData.player->index] = true;
                 }
                 else
                 {
@@ -191,20 +208,20 @@ SceneLoadResult parseScene(std::string_view text)
             }
             else
             {
-                if (!e.mesh || !e.texture)
+                if (!entityData.mesh || !entityData.texture)
                 {
                     return fail("Object needs mesh and texture (default or none allowed)");
                 }
 
                 // probably change in hte future
-                if (e.orientation.pitch != 0)
+                if (entityData.orientation.pitch != 0)
                 {
                     return fail("Objects currently rotate around Y only; pitch must be 0");
                 }
 
                 ++objects;
             }
-            result.scene.entities.push_back(std::move(e));
+            result.scene.entities.push_back(std::move(entityData));
             current.reset();
             continue;
         }
@@ -217,30 +234,30 @@ SceneLoadResult parseScene(std::string_view text)
         bool ok = true;
         if (type == "position")
         {
-            ok = readNumber(stream, e.position.x) && readNumber(stream, e.position.y) && readNumber(stream, e.position.z);
+            ok = readNumber(stream, entityData.position.x) && readNumber(stream, entityData.position.y) && readNumber(stream, entityData.position.z);
         }
         else if (type == "orientation")
         {
-            ok = readNumber(stream,e.orientation.yaw) && readNumber(stream,e.orientation.pitch) && std::abs(e.orientation.pitch) <= 89;
+            ok = readNumber(stream,entityData.orientation.yaw) && readNumber(stream,entityData.orientation.pitch) && std::abs(entityData.orientation.pitch) <= 89;
         }
         else if (type == "scale")
         {
-            ok = readNumber(stream,e.scale.value) && e.scale.value > 0;
+            ok = readNumber(stream,entityData.scale.value) && entityData.scale.value > 0;
         }
         else if (type == "mesh")
         {
-            e.mesh.emplace();
-            ok = bool(stream >> e.mesh->model);
+            entityData.mesh.emplace();
+            ok = bool(stream >> entityData.mesh->model);
         }
         else if (type == "texture")
         {
-            e.texture.emplace();
-            ok = bool(stream >> e.texture->path);
+            entityData.texture.emplace();
+            ok = bool(stream >> entityData.texture->path);
         }
         else if (type == "rotation")
         {
-            e.rotation.emplace();
-            ok = readNumber(stream,e.rotation->degreesPerSecond);
+            entityData.rotation.emplace();
+            ok = readNumber(stream,entityData.rotation->degreesPerSecond);
         }
         else if (type == "player")
         {
@@ -248,12 +265,12 @@ SceneLoadResult parseScene(std::string_view text)
             ok = bool(stream >> id) && (id == "1" || id == "2");
             if (ok)
             {
-                e.player = Player{id == "1" ? 0 : 1};
+                entityData.player = Player{id == "1" ? 0 : 1};
             }
         }
         else if (type == "goal")
         {
-            e.goal = true;
+            entityData.goal = true;
         }
         else
         {

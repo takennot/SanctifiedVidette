@@ -12,34 +12,57 @@ class GameWorld
 {
     public:
         GameWorld();
+        // create scene's live entities & destroy old ones
         void activate(const SceneData& scene);
+        // copy spawn data back to existing player components
         void resetPlayers(const SceneData& scene);
+        // movement & rotation
         void update(const FrameCommands& commands, bool multiplayer, float dt, float animationFactor);
+        // get snapshot of one player's position & orientation
         CameraPose camera(int index) const;
+        // get goal coords
         Position goalPosition() const;
 
+        // get amount of entities
         std::size_t entityCount() const
         {
             return entities_.size();
         }
 
-        template<class F> void eachRenderable(F&& f) const
+        // for other code to process matching components without exposing entire world.
+        // basically: accept a callable (like a function or lambda) and pass it to the flecs query
+        // for each matching renderable entity - call supplied function with its components
+        template<class F>
+        void eachRenderable(F&& f) const
         {
             renderables_.each(std::forward<F>(f));
         }
 
-        template<class F> void eachNamed(F&& f) const
+        template<class F>
+        void eachNamed(F&& f) const
         {
             names_.each(std::forward<F>(f));
         }
 
     private:
+        // object that owns & manages ecs storage.
+        // creates entities, registers components, stores component instances & supports queries.
+        // 1 GameWorld = 1 Flecs world
         flecs::world world_;
-        std::vector<flecs::entity> entities_; // handles for scene lifetime
+        // flecs::entity is an id to an entity in that world.
+        // entities_ stores all ids of all currently active scene entities
+        // used to know which entities belong to active scene so we can destroy them when switchign scenes
+        std::vector<flecs::entity> entities_;
+        // for updating players & resetting them
         flecs::query<Position, Orientation, const Player> players_;
+        // for reading player's camera pose
         flecs::query<const Position, const Orientation, const Player> cameras_;
+        // for modifying current yaw according to rotation speed
         flecs::query<Orientation, const Rotation> rotating_;
+        // for reading data needed to draw a scene model
         flecs::query<const Position, const Orientation, const Scale, const Mesh, const Texture> renderables_;
+        // for reading goal coords
         flecs::query<const Position> goals_;
+        // for displaying entity names
         flecs::query<const Name> names_;
 };

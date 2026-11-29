@@ -21,12 +21,14 @@
 #include <string_view>
 #include <vector>
 
+// what should be created when scene is activated.
 struct EntityData
 {
     Name name;
     Position position;
     Orientation orientation;
     Scale scale;
+    // this probably should not be optional, but as of right now goal & player create own mesh, which should be changed anyway.
     std::optional<Mesh> mesh;
     std::optional<Texture> texture;
     std::optional<Player> player;
