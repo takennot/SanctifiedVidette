@@ -1,2 +1,2 @@
 # Sanctified Vidette
-A very bad engine + collection of assessments
+A very bad engine
