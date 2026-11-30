@@ -28,33 +28,7 @@ void GameWorld::activate(const SceneData& scene)
 
     for (const auto& data : scene.entities)
     {
-        // create new entity + return an id
-        auto entity = world_.entity();
-        // add name + set its value if needed + same for pos
-        entity.set<Name>(data.name).set<Position>(data.position);
-
-        if (data.player)
-        {
-            entity.set<Player>(*data.player).set<Orientation>(data.orientation);
-        }
-
-        if (data.goal)
-        {
-            entity.add<Goal>();
-        }
-
-        if (data.mesh)
-        {
-            entity.set<Mesh>(*data.mesh).set<Texture>(*data.texture).set<Orientation>(data.orientation).set<Scale>(data.scale);
-        }
-
-        if (data.rotation)
-        {
-            entity.set<Rotation>(*data.rotation);
-        }
-
-        // add to the list for later cleanup
-        entities_.push_back(entity);
+        spawn(data);
     }
 }
 
@@ -158,4 +132,186 @@ Position GameWorld::goalPosition() const
     }
 
     return position;
+}
+
+flecs::entity_t GameWorld::spawn(const EntityData& data)
+{
+    auto entity = world_.entity();
+
+    entity.set<Name>(data.name);
+    entity.set<Position>(data.position);
+    entity.set<Orientation>(data.orientation);
+    entity.set<Scale>(data.scale);
+
+    if (data.player)
+    {
+        entity.set<Player>(*data.player);
+    }
+
+    if (data.goal)
+    {
+        entity.add<Goal>();
+    }
+
+    if (data.mesh)
+    {
+        entity.set<Mesh>(*data.mesh);
+    }
+
+    if (data.texture)
+    {
+        entity.set<Texture>(*data.texture);
+    }
+
+    if (data.rotation)
+    {
+        entity.set<Rotation>(*data.rotation);
+    }
+
+    entities_.push_back(entity);
+
+    return entity.id();
+}
+
+bool GameWorld::readEntity(flecs::entity_t id, EntityData& data) const
+{
+    if (!id || !world_.is_alive(id))
+    {
+        return false;
+    }
+
+    // All scene entities have Name and Position; internal Flecs entities do not.
+    flecs::entity entity(world_.c_ptr(), id);
+
+    if (!entity.has<Name>() || !entity.has<Position>())
+    {
+        return false;
+    }
+
+    data = {};
+    data.name = *entity.try_get<Name>();
+    data.position = *entity.try_get<Position>();
+
+    // Optional components may be absent. Dont retain a component pointer across edits.
+    if (const auto* orientation = entity.try_get<Orientation>())
+    {
+        data.orientation = *orientation;
+    }
+
+    if (const auto* scale = entity.try_get<Scale>())
+    {
+        data.scale = *scale;
+    }
+
+    if (const auto* mesh = entity.try_get<Mesh>())
+    {
+        data.mesh = *mesh;
+    }
+
+    if (const auto* texture = entity.try_get<Texture>())
+    {
+        data.texture = *texture;
+    }
+
+    if (const auto* player = entity.try_get<Player>())
+    {
+        data.player = *player;
+    }
+
+    if (const auto* rotation = entity.try_get<Rotation>())
+    {
+        data.rotation = *rotation;
+    }
+
+    data.goal = entity.has<Goal>();
+    return true;
+}
+
+bool GameWorld::erase(flecs::entity_t id)
+{
+    auto found = std::find_if(entities_.begin(), entities_.end(), [id](auto entity)
+    {
+        return entity.id() == id;
+    });
+
+    if (found == entities_.end())
+    {
+        return false;
+    }
+
+    // still need 2 players + 1 goal
+    if (found->has<Player>() || found->has<Goal>())
+    {
+        return false;
+    }
+
+    found->destruct();
+    entities_.erase(found);
+
+    return true;
+}
+
+bool GameWorld::editEntity(flecs::entity_t id, const EntityData& data)
+{
+    for (auto entity : entities_)
+    {
+        if (entity.id() != id)
+        {
+            continue;
+        }
+
+        // Name and transform are required; gameplay roles can't be changed for now. Maybe later
+        entity.set<Position>(data.position);
+        entity.set<Orientation>(data.orientation);
+        entity.set<Scale>(data.scale);
+
+        // Adding/removing components changes the matching Flecs archetype.
+        if (data.mesh)
+        {
+            entity.set<Mesh>(*data.mesh);
+        }
+        else if (entity.has<Mesh>())
+        {
+            entity.remove<Mesh>();
+        }
+
+        if (data.texture)
+        {
+            entity.set<Texture>(*data.texture);
+        }
+        else if (entity.has<Texture>())
+        {
+            entity.remove<Texture>();
+        }
+
+        if (data.rotation)
+        {
+            entity.set<Rotation>(*data.rotation);
+        }
+        else if (entity.has<Rotation>())
+        {
+            entity.remove<Rotation>();
+        }
+
+        return true;
+    }
+
+    return false;
+}
+
+SceneData GameWorld::snapshot(const std::string& sceneName) const
+{
+    SceneData scene;
+    scene.name = sceneName;
+
+    for (auto entity : entities_)
+    {
+        EntityData data;
+        if (readEntity(entity.id(), data))
+        {
+            scene.entities.push_back(std::move(data));
+        }
+    }
+
+    return scene;
 }

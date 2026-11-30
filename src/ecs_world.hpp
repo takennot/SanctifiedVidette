@@ -14,6 +14,17 @@ class GameWorld
         GameWorld();
         // create scene's live entities & destroy old ones
         void activate(const SceneData& scene);
+        flecs::entity_t spawn(const EntityData& data);
+        bool erase(flecs::entity_t id);
+        bool readEntity(flecs::entity_t idk, EntityData& data) const;
+        bool editEntity(flecs::entity_t id, const EntityData& data);
+        SceneData snapshot(const std::string& sceneName) const;
+
+        const std::vector<flecs::entity>& entities() const
+        {
+            return entities_;
+        }
+
         // copy spawn data back to existing player components
         void resetPlayers(const SceneData& scene);
         // movement & rotation
