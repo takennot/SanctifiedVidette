@@ -93,6 +93,32 @@ bool AssetCache::add(const std::string& name, const std::string& objPath, const 
         return false;
     }
 
+    // Used to size the player's look direction marker independently of its mesh.
+    auto measureRadius = [&](const MeshData& data)
+    {
+        for (const Vertex& vertex : data.vertices)
+        {
+            const float distance = std::sqrt(vertex.px * vertex.px +
+                                             vertex.py * vertex.py +
+                                             vertex.pz * vertex.pz);
+
+            if (std::isfinite(distance))
+            {
+                asset.radius = std::max(asset.radius, distance);
+            }
+        }
+    };
+
+    if (asset.customValid)
+    {
+        measureRadius(own.mesh);
+    }
+
+    if (asset.externalValid)
+    {
+        measureRadius(external.mesh);
+    }
+
     asset.texture = loadOrGetTexture(texturePath);
 
     // insert model asset into the assets_ map under name

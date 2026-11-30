@@ -14,6 +14,8 @@ struct ModelAsset
     gl::GLuint texture = 0;
     std::string path;
     std::string error;
+    // maximum local vertex distance from model origin
+    float radius = 0.0f;
     // for imgui
     std::size_t customTriangles = 0;
     std::size_t externalTriangles = 0;
