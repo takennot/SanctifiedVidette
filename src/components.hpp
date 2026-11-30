@@ -36,18 +36,18 @@ struct Name
     std::string value;
 };
 
-// uniform size multiplier
+// scale along the local xyz axes
 struct Scale
 {
-  float value = 1;
+  float x = 1, y = 1, z = 1;
 };
 
 // current angle in degrees
-// todo: maaaybe add roll?
+// For players, roll rotates the mesh only; the camera stays roll-free.
 struct Orientation
 {
     // degrees
-    float yaw = 0, pitch = 0;
+    float yaw = 0, pitch = 0, roll = 0;
 };
 
 // how much yaw should change per second.
