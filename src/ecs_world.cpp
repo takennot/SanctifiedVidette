@@ -1,4 +1,5 @@
 #include "ecs_world.hpp"
+#include "components.hpp"
 #include <cmath>
 
 // constructor + cached queries

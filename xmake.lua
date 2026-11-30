@@ -1,5 +1,5 @@
 set_project("SanctifiedVidette")
-set_version("0.5.0")
+set_version("0.6.0")
 
 set_languages("c++20")
 
@@ -11,11 +11,15 @@ add_requires("glfw")
 
 add_requires("glbinding")
 
-add_requires("imgui", {
-    configs = {
-        glfw = true,
-        opengl3 = true
-    }
+local imgui_version = "v1.92.9b-docking"
+
+local imgui_configs = {
+    glfw = true,
+    opengl3 = true
+}
+
+add_requires("imgui " .. imgui_version, {
+    configs = imgui_configs
 })
 
 add_requires("glm")
@@ -26,10 +30,27 @@ add_requires("stb")
 
 add_requires("flecs")
 
+-- xmake has some HEINOUS issues with versions of imguizmo
+-- basically, this refers to the git commit which should correspond to latest (1.10)
+-- BUT xmake package maker refers to it as 1.91.3+wip.0110
+-- ALSO I needed to change xmake local repo AppData\Local\.xmake\repositories\xmake-repo\packages\i\imguizmo\xmake.lua
+-- instead of "local build = package:version():build()"
+-- should have "local version = package:version()
+-- local build = version and version:build()"
+add_requires("imguizmo b796ac3b861afc6e91ca74e4611effd9c9527367")
+
+add_requireconfs("imguizmo.imgui", {
+    version = imgui_version,
+    configs = imgui_configs,
+    override = true
+})
+
 target("SanctifiedVidette")
     set_kind("binary")
+    -- xmake run edits the project scenes, not the build copies
+    set_rundir(os.projectdir())
     add_files("src/*.cpp")
-    add_packages("glfw", "glbinding", "imgui", "glm", "tinyobjloader", "stb", "flecs")
+    add_packages("glfw", "glbinding", "imgui", "glm", "tinyobjloader", "stb", "flecs", "imguizmo")
     add_defines("GLFW_INCLUDE_NONE")
 
     if is_plat("windows") then
@@ -48,5 +69,11 @@ target("SanctifiedVidette")
         os.cp(path.join(os.projectdir(), "assets", "*"), assetsdir)
         local scenesdir = path.join(target:targetdir(), "scenes")
         os.mkdir(scenesdir)
-        os.cp(path.join(os.projectdir(), "scenes", "*"), scenesdir)
+        -- Directly launching the exe uses these copies
+        for _, source in ipairs(os.files(path.join(os.projectdir(), "scenes", "*.cyno"))) do
+            local destination = path.join(scenesdir, path.filename(source))
+            if not os.isfile(destination) then
+                os.cp(source, destination)
+            end
+        end
     end)
