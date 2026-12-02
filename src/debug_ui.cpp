@@ -1,4 +1,5 @@
 #include "debug_ui.hpp"
+#include "editor_widgets.hpp"
 #include <imgui.h>
 #include <glm/glm.hpp>
 #include <vector>
@@ -8,14 +9,22 @@ UiActions drawDebugUI(GameSettings& settings, const SceneCollection& scenes,
                       const GameWorld& ecs, const std::string& lastAction)
 {
     UiActions actions;
+
     // default imgui pos if first use
     ImGui::SetNextWindowPos(ImVec2(14, 14), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(375, 560), ImGuiCond_FirstUseEver);
+
     // create settings window
-    ImGui::Begin("Sanctified Vidette");
-    ImGui::TextUnformatted("F4: Toggle split screen | F1/F2/F3: Scenes");
+    if (!ImGui::Begin("Sanctified Vidette"))
+    {
+        ImGui::End();
+        return actions;
+    }
+
+    ImGui::TextUnformatted("F5: Level editor | F4: Split screen | F1-F3: Scenes");
     ImGui::Text("Last keyboard action: %s", lastAction.c_str());
-    ImGui::Checkbox("Splitscreen", &settings.render.multiplayer);
+
+    EditorWidgets::checkbox("Splitscreen", &settings.render.multiplayer, "Render both player cameras in play mode.");
 
     // combo wants array of c style strings, so temp vector it is
     std::vector<const char*> labels;
@@ -48,7 +57,8 @@ UiActions drawDebugUI(GameSettings& settings, const SceneCollection& scenes,
     ImGui::TextUnformatted("Player 1: WASD / Space / LCtrl / Shift");
     ImGui::TextUnformatted("Hold right mouse button to look around");
     ImGui::TextUnformatted("Player 2: IJKL / U,O / arrow keys / RShift");
-    ImGui::Checkbox("Enable gamepad for Player 2", &settings.gamepadForP2);
+    EditorWidgets::checkbox("Enable gamepad for Player 2", &settings.gamepadForP2, "Use a mapped controller for Player 2 when one is connected.");
+
     // searches for glfw mapped gamepads
     ImGui::Text("Gamepad: %s", input.hasGamepad() ? "detected (first mapped controller)" : "not detected (keyboard works)");
     ImGui::TextUnformatted("ESC: Quit");
@@ -59,11 +69,13 @@ UiActions drawDebugUI(GameSettings& settings, const SceneCollection& scenes,
     ImGui::SameLine();
     ImGui::RadioButton("Custom OBJ", &loader, 1);
     settings.render.customLoader = loader == 1;
-    ImGui::Checkbox("Textures", &settings.render.textures);
-    ImGui::Checkbox("Visualize normals", &settings.render.showNormals);
-    ImGui::Checkbox("Projected shadows", &settings.render.shadows);
-    ImGui::Checkbox("Perspective", &settings.render.perspective);
-    ImGui::Checkbox("Face culling", &settings.render.cullFaces);
+
+    EditorWidgets::checkbox("Textures", &settings.render.textures, "Sample the assigned material textures (play mode).");
+    EditorWidgets::checkbox("Visualize normals", &settings.render.showNormals, "Display surface normals as colors instead of normal lighting (play mode).");
+    EditorWidgets::checkbox("Projected shadows", &settings.render.shadows, "Project mesh shadows onto the floor.");
+    EditorWidgets::checkbox("Perspective", &settings.render.perspective, "Use perspective projection; disable for orthographic projection.");
+    EditorWidgets::checkbox("Face culling", &settings.render.cullFaces, "Hide selected front or back faces in play mode.");
+
     ImGui::RadioButton("Cull front", &settings.render.faceCullMode, 0);
     ImGui::SameLine();
     ImGui::RadioButton("Cull back", &settings.render.faceCullMode, 1);
@@ -92,8 +104,8 @@ UiActions drawDebugUI(GameSettings& settings, const SceneCollection& scenes,
                                          };
     }
 
-    ImGui::Checkbox("Animate models", &settings.animate);
-    ImGui::Checkbox("Reverse rotation", &settings.reverseAnimation);
+    EditorWidgets::checkbox("Animate models", &settings.animate, "Run automatic Rotation components during play mode.");
+    EditorWidgets::checkbox("Reverse rotation", &settings.reverseAnimation, "Reverse the direction of automatic rotation.");
     ImGui::SliderFloat("Animation speed", &settings.animationSpeed, 0.1f, 100.0f);
     ImGui::Separator();
 
