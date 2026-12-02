@@ -41,22 +41,39 @@ class Renderer
         // wordlTime - accumulated animation time (for rotating level objs for now)
         void drawViewport(int x, int y, int width, int height, int viewerIndex,
                           const GameWorld& ecs,
-                          const AssetCache& assets, const RenderOptions& options);
+                          const AssetCache& assets, const RenderOptions& options,
+                          const CameraPose* editorCamera = nullptr, flecs::entity_t selected = 0);
+
+        // Mouse position uses framebuffer pixels, origin bottom left.
+        flecs::entity_t pick(int pixelX, int pixelY, int width, int height,
+                            const CameraPose& camera, const GameWorld& ecs,
+                            const AssetCache& assets, const RenderOptions& options);
+
+        static glm::mat4 projectionMatrix(int width, int height, const RenderOptions& options);
+
         void shutdown();
+
     private:
         // draw the level's objs using the chosen cached loader mesh.
         void drawWorld(const GameWorld& ecs, const AssetCache& assets,
-                       const RenderOptions& options, bool shadow);
+                       const RenderOptions& options, bool shadow, int viewerIndex, flecs::entity_t selected = 0);
         // (try to) draw the other player
         void drawAvatar(const CameraPose& other, int playerIndex, bool shadow, const RenderOptions& options);
         // draw goal?... you know
         void drawGoal(const Position& goal, bool shadow, const RenderOptions& options);
 
+        gl::GLuint pickProgram_ = 0;
+        gl::GLuint pickFramebuffer_ = 0;
+        gl::GLuint pickColor_ = 0;
+        gl::GLuint pickDepth_ = 0;
+        gl::GLint pickMvp_ = -1, pickId_ = -1;
         gl::GLuint program_ = 0;
+
         Uniforms uniforms_{};
         GPU_Mesh floor_{};
+
         // to draw the players & goal lmao
-        // TODO: replace later with a proper player mesh
+        // Fallback geometry and look direction markers
         GPU_Mesh cube_{};
         gl::GLuint floorTexture_ = 0;
 };

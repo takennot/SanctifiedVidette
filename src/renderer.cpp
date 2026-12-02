@@ -1,11 +1,14 @@
 #include "renderer.hpp"
-#include "glbinding/gl/enum.h"
+#include "transform.hpp"
 
+#include <iostream>
+#include "glbinding/gl/enum.h"
 #include <glbinding/gl/gl.h>
 #include <glbinding/gl/functions.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <cmath>
+#include <algorithm>
 #include <cstdint>
 
 namespace
@@ -103,48 +106,198 @@ bool Renderer::initialize()
     cube_ = uploadMesh(boxMesh());
     floorTexture_ = loadTexture("assets/textures/trak_tile_y.jpg");
 
-    return floor_.vao != 0 && cube_.vao != 0;
+    // One pixel int framebuffer for very precise object picking.
+    pickProgram_ = createProgram("shaders/editor_pick.vert", "shaders/editor_pick.frag");
+
+    if (!pickProgram_)
+    {
+        return false;
+    }
+
+    pickMvp_ = gl::glGetUniformLocation(pickProgram_, "uMVP");
+    pickId_ = gl::glGetUniformLocation(pickProgram_, "uObjectId");
+
+    gl::glGenFramebuffers(1, &pickFramebuffer_);
+    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, pickFramebuffer_);
+    gl::glGenTextures(1, &pickColor_);
+    gl::glBindTexture(gl::GL_TEXTURE_2D, pickColor_);
+    gl::glTexImage2D(gl::GL_TEXTURE_2D, 0, gl::GL_R32UI, 1, 1, 0, gl::GL_RED_INTEGER, gl::GL_UNSIGNED_INT, nullptr);
+    gl::glTexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_MIN_FILTER, static_cast<gl::GLint>(gl::GL_NEAREST));
+    gl::glTexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_MAG_FILTER, static_cast<gl::GLint>(gl::GL_NEAREST));
+    gl::glFramebufferTexture2D(gl::GL_FRAMEBUFFER, gl::GL_COLOR_ATTACHMENT0, gl::GL_TEXTURE_2D, pickColor_, 0);
+    gl::glGenRenderbuffers(1, &pickDepth_);
+    gl::glBindRenderbuffer(gl::GL_RENDERBUFFER, pickDepth_);
+    gl::glRenderbufferStorage(gl::GL_RENDERBUFFER, gl::GL_DEPTH_COMPONENT24, 1, 1);
+    gl::glFramebufferRenderbuffer(gl::GL_FRAMEBUFFER, gl::GL_DEPTH_ATTACHMENT, gl::GL_RENDERBUFFER, pickDepth_);
+    gl::glDrawBuffer(gl::GL_COLOR_ATTACHMENT0);
+    gl::glReadBuffer(gl::GL_COLOR_ATTACHMENT0);
+
+    const bool ready = gl::glCheckFramebufferStatus(gl::GL_FRAMEBUFFER) == gl::GL_FRAMEBUFFER_COMPLETE;
+
+    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, 0);
+    gl::glBindRenderbuffer(gl::GL_RENDERBUFFER, 0);
+    gl::glBindTexture(gl::GL_TEXTURE_2D, 0);
+
+    if (!ready)
+    {
+        std::cerr << "Editor picking framebuffer is incomplete\n";
+    }
+
+    return ready && floor_.vao != 0 && cube_.vao != 0;
+}
+
+// Use the same geometry for the visible scene and the integer id picking pass.
+// A negative viewer index means the editor camera, which can see both players.
+namespace
+{
+    bool playerVisible(const Player* player, int viewerIndex, const RenderOptions& options)
+    {
+        if (!player || viewerIndex < 0)
+        {
+            return true;
+        }
+
+        return options.multiplayer && player->index != viewerIndex;
+    }
+
+    template<class Draw>
+    void visitVisuals(const GameWorld& ecs, const AssetCache& assets, const RenderOptions& options, const GPU_Mesh& cube, int viewerIndex, Draw&& draw)
+    {
+        // Mesh entities are processed through the cached Flecs render query.
+        ecs.eachRenderable([&](flecs::entity entity, const Position& position, const Orientation& orientation, const Scale& scale, const Mesh& meshComponent)
+        {
+            const Player* player = entity.try_get<Player>();
+
+            if (!playerVisible(player, viewerIndex, options))
+            {
+                return;
+            }
+
+            const ModelAsset* asset = assets.find(meshComponent.model);
+
+            if (!asset)
+            {
+                return;
+            }
+
+            const GPU_Mesh* mesh = options.customLoader ? &asset->custom : &asset->external;
+
+            if (!mesh->vao)
+            {
+                mesh = options.customLoader ? &asset->external : &asset->custom;
+            }
+
+            if (!mesh->vao)
+            {
+                return;
+            }
+
+            const Texture* texture = entity.try_get<Texture>();
+            gl::GLuint textureId = asset->texture;
+
+            if (texture && texture->path != "default")
+            {
+                textureId = assets.findTexture(texture->path);
+            }
+
+            const bool textured = !texture || texture->path != "none";
+            draw(entity.id(), *mesh, entityModelMatrix(position, orientation, scale, player != nullptr), glm::vec3(1), textureId, textured, false);
+        });
+
+        // Required gameplay entities still have a visible fallback if their Mesh is removed.
+        // The direction marker is independent of the chosen player mesh.
+        for (auto entity : ecs.entities())
+        {
+            const Player* player = entity.try_get<Player>();
+            const bool goal = entity.has<Goal>();
+
+            if ((!player && !goal) || !playerVisible(player, viewerIndex, options))
+            {
+                continue;
+            }
+
+            EntityData data;
+
+            if (!ecs.readEntity(entity.id(), data))
+            {
+                continue;
+            }
+
+            const auto base = entityModelMatrix(data.position, data.orientation, data.scale, player != nullptr);
+            const glm::vec3 color = player && player->index == 0 ? glm::vec3(0.26f,0.72f,1.0f) : glm::vec3(1.0f,0.52f,0.18f);
+
+            auto part = [&](glm::vec3 offset, glm::vec3 dimensions, glm::vec3 tint)
+            {
+                // Texture overrides are also usable on the procedural fallback geometry.
+                gl::GLuint textureId = 0;
+                if (data.texture && data.texture->path != "default" && data.texture->path != "none")
+                {
+                    textureId = assets.findTexture(data.texture->path);
+                }
+
+                draw(entity.id(), cube, base * translateScale(offset, dimensions), tint, textureId, textureId != 0, false);
+            };
+
+            if (!data.mesh)
+            {
+                if (player)
+                {
+                    part({0,-0.96f,0}, {0.55f,1.2f,0.40f}, color);
+                    part({0,-0.18f,0}, {0.45f,0.45f,0.45f}, color*0.78f);
+                }
+                else
+                {
+                    part({0,0,0}, {0.8f,1.5f,0.8f}, {0.2f,1.0f,0.38f});
+                    part({0,0.98f,0}, {1.1f,0.18f,1.1f}, {0.93f,0.89f,0.24f});
+                }
+            }
+
+            if (player)
+            {
+                // Inverse camera view maps a local -Z arrow onto the actual camera forward vector.
+                const glm::mat4 facing = glm::inverse(viewMatrix(CameraPose{data.position, data.orientation}));
+                float length = 2.0f;
+
+                if (data.mesh)
+                {
+                    if (const auto* asset = assets.find(data.mesh->model))
+                    {
+                        const float largestScale = std::max({data.scale.x, data.scale.y, data.scale.z});
+                        length = std::max(length, asset->radius * largestScale + 1.0f);
+                    }
+                }
+                else
+                {
+                    length = std::max(length, 1.8f * std::max({data.scale.x, data.scale.y, data.scale.z}));
+                }
+
+                draw(entity.id(), cube, facing * translateScale({0, 0, -length / 2}, {0.045f, 0.045f, length}), color, 0, false, true);
+                draw(entity.id(), cube, facing * translateScale({0, 0, -length}, {0.16f, 0.16f, 0.16f}), color, 0, false, true);
+            }
+        }
+    }
 }
 
 void Renderer::drawWorld(const GameWorld& ecs, const AssetCache& assets,
-                         const RenderOptions& options, bool shadow)
+                         const RenderOptions& options, bool shadow, int viewerIndex, flecs::entity_t selected)
 {
-    // Read-only query: the renderer never modifies components or uploads assets.
-    ecs.eachRenderable([&](const Position& position, const Orientation& orientation,
-                           const Scale& scale, const Mesh& meshComponent, const Texture& texture)
+    // man WHAT AM I COOKING
+    visitVisuals(ecs, assets, options, cube_, viewerIndex,
+                 [&](flecs::entity_t id, const GPU_Mesh& mesh, const glm::mat4& matrix,
+                 glm::vec3 tint, gl::GLuint texture, bool textured, bool indicator)
     {
-        // ask for cached/already-loaded model
-        const ModelAsset* model = assets.find(meshComponent.model);
-
-        // if not found / registered, skip that object
-        if (!model)
+        // Direction markers are selectable geometry, but they do not cast shadows.
+        if (shadow && indicator)
         {
             return;
         }
 
-        // pick which mesh version - tiny or custom
-        const GPU_Mesh* mesh = options.customLoader ? &model->custom : &model->external;
-
-        // if selected version doesn't exist, try the other one
-        if (!mesh->vao)
+        if (id == selected && !shadow && !indicator)
         {
-            mesh = options.customLoader ? &model->external : &model->custom;
+            tint *= glm::vec3(1.0f, 0.78f, 0.38f);
         }
 
-        // if somehow neither exist, skip
-        if (!mesh->vao)
-        {
-            return;
-        }
-
-        // make the model transformation for current object
-        const glm::mat4 matrix = glm::scale(
-                                            glm::rotate(glm::translate(glm::mat4(1.0f), asVec3(position)), glm::radians(orientation.yaw), glm::vec3(0,1,0)),
-                                            glm::vec3(scale.value));
-
-        const auto tex = texture.path == "default" ? model->texture : assets.findTexture(texture.path);
-
-        drawMesh(*mesh, uniforms_, matrix, glm::vec3(1.0f), tex, shadow, options.textures && texture.path != "none", options.showNormals);
+        drawMesh(mesh, uniforms_, matrix, tint, texture, shadow, options.textures && textured, options.showNormals);
     });
 }
 
@@ -208,7 +361,7 @@ void Renderer::drawGoal(const Position& goal, bool shadow, const RenderOptions& 
 // args: go to .hpp
 void Renderer::drawViewport(int x, int y, int width, int height, int viewerIndex,
                             const GameWorld& ecs,
-                            const AssetCache& assets, const RenderOptions& options)
+                            const AssetCache& assets, const RenderOptions& options, const CameraPose* editorCamera, flecs::entity_t selected)
 {
     // check rectangle size & ignore if impossible
     if (width <= 0 || height <= 0)
@@ -265,18 +418,8 @@ void Renderer::drawViewport(int x, int y, int width, int height, int viewerIndex
     gl::glUseProgram(program_);
 
     // choose this viewer's camera
-    const glm::mat4 view = viewMatrix(ecs.camera(viewerIndex));
-    // viewport aspect
-    const float aspect = static_cast<float>(width) / static_cast<float>(height);
-
-    // create projection using viewport aspect ratio
-    // projection matrix
-    // 70 fov
-    // perspective is weird - matrix copies depth to w coord. After vertex shader, gpu divides x & y by w to get that distortion.
-    // ortho is weirder - box 10.4 tall and 10.4 * aspect wide, but this time no w division so kinda mapping straight to screen?
-    const glm::mat4 projection = options.perspective
-                                                    ? glm::perspective(glm::radians(options.fovDegrees), aspect, 0.01f, 160.0f)
-                                                    : glm::ortho(-7.0f * aspect, 7.0f * aspect, -7.0f, 7.0f, 0.01f, 160.0f);
+    const glm::mat4 view = viewMatrix(editorCamera ? *editorCamera : ecs.camera(viewerIndex));
+    const glm::mat4 projection = projectionMatrix(width, height, options);
 
     // upload uniforms
     gl::glUniformMatrix4fv(uniforms_.view, 1, gl::GL_FALSE, glm::value_ptr(view));
@@ -286,8 +429,7 @@ void Renderer::drawViewport(int x, int y, int width, int height, int viewerIndex
     gl::glUniform1i(uniforms_.albedo, 0);
 
     // draw ground
-    drawMesh(floor_, uniforms_, glm::mat4(1.0f), glm::vec3(1), floorTexture_,
-             false, options.textures, options.showNormals);
+    drawMesh(floor_, uniforms_, glm::mat4(1.0f), glm::vec3(1), floorTexture_, false, options.textures, options.showNormals);
 
     // draw shadows
     if (options.shadows && options.polygonMode == 0)
@@ -311,30 +453,15 @@ void Renderer::drawViewport(int x, int y, int width, int height, int viewerIndex
         // Example with red color - if floor is 0.4 in red value and shadow is 0.02 in red - 0.02 * 0.52 (because we set alpha to 0.52 in the frag shader) + 0.4 * 0.48 (because 100-52) = 0.2024
         gl::glBlendFunc(gl::GL_SRC_ALPHA, gl::GL_ONE_MINUS_SRC_ALPHA);
 
-        drawWorld(ecs, assets, options, true);
-
-        // draw player 2 shadow if splitscreen
-        if (options.multiplayer)
-        {
-            // 1 - viewerIndex
-            // if camera is P1 (0), other player is P2 (1) = 1 - 0 = 1 (draw P2 body)
-            // if camera is P2 (1), other player is P1 (0) = 1 - 1 = 0 (draw P1 body)
-            drawAvatar(ecs.camera(1 - viewerIndex), 1 - viewerIndex, true, options);
-        }
+        drawWorld(ecs, assets, options, true, editorCamera ? -1 : viewerIndex);
 
         gl::glDisable(gl::GL_BLEND);
         gl::glDisable(gl::GL_STENCIL_TEST);
         gl::glDepthMask(gl::GL_TRUE);
     }
 
-    // draw scene objects, then goal, then players
-    drawWorld(ecs, assets, options, false);
-    drawGoal(ecs.goalPosition(), false, options);
-
-    if (options.multiplayer)
-    {
-        drawAvatar(ecs.camera(1 - viewerIndex), 1 - viewerIndex, false, options);
-    }
+    // Custom meshes and procedural fallback visuals use the same path.
+    drawWorld(ecs, assets, options, false, editorCamera ? -1 : viewerIndex, selected);
 
     // unbind vao, disable wireframe so that imgui doesnt get wireframed, disable culling, disable scissor
     gl::glBindVertexArray(0);
@@ -346,6 +473,26 @@ void Renderer::drawViewport(int x, int y, int width, int height, int viewerIndex
 // cleanup
 void Renderer::shutdown()
 {
+    if (pickProgram_)
+    {
+        gl::glDeleteProgram(pickProgram_);
+    }
+
+    if (pickFramebuffer_)
+    {
+        gl::glDeleteFramebuffers(1, &pickFramebuffer_);
+    }
+
+    if (pickDepth_)
+    {
+        gl::glDeleteRenderbuffers(1, &pickDepth_);
+    }
+
+    if (pickColor_)
+    {
+        gl::glDeleteTextures(1, &pickColor_);
+    }
+
     destroyTexture(floorTexture_);
     destroyMesh(cube_);
     destroyMesh(floor_);
@@ -356,4 +503,76 @@ void Renderer::shutdown()
     }
 
     program_ = 0;
+}
+
+glm::mat4 Renderer::projectionMatrix(int width, int height, const RenderOptions& options)
+{
+    const float aspect = static_cast<float>(width) / static_cast<float>(height);
+
+    if (options.perspective)
+    {
+        return glm::perspective(glm::radians(options.fovDegrees), aspect, 0.01f, 160.0f);
+    }
+
+    return glm::ortho(-7.0f * aspect, 7.0f * aspect, -7.0f, 7.0f, 0.01f, 160.0f);
+}
+
+flecs::entity_t Renderer::pick(int pixelX, int pixelY, int width, int height,
+                              const CameraPose& camera, const GameWorld& ecs,
+                              const AssetCache& assets, const RenderOptions& options)
+{
+    if (pixelX < 0 || pixelY < 0 || pixelX >= width || pixelY >= height)
+    {
+        return 0;
+    }
+
+    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, pickFramebuffer_);
+
+    // Shift the same full-size viewport so the clicked pixel lands on the 1x1 target.
+    gl::glViewport(-pixelX, -pixelY, width, height);
+    gl::glDisable(gl::GL_SCISSOR_TEST);
+    gl::glDisable(gl::GL_STENCIL_TEST);
+    gl::glDisable(gl::GL_BLEND);
+    gl::glDisable(gl::GL_CULL_FACE);
+    gl::glEnable(gl::GL_DEPTH_TEST);
+    gl::glDepthMask(gl::GL_TRUE);
+    gl::glPolygonMode(gl::GL_FRONT_AND_BACK, gl::GL_FILL);
+
+    const gl::GLuint empty[4] = {0, 0, 0, 0};
+
+    gl::glClearBufferuiv(gl::GL_COLOR, 0, empty);
+    gl::glClear(gl::GL_DEPTH_BUFFER_BIT);
+    gl::glUseProgram(pickProgram_);
+
+    const glm::mat4 viewProjection = projectionMatrix(width, height, options) * viewMatrix(camera);
+
+    auto drawId = [&](const GPU_Mesh& mesh, const glm::mat4& model, gl::GLuint id)
+    {
+        const glm::mat4 mvp = viewProjection * model;
+        gl::glUniformMatrix4fv(pickMvp_, 1, gl::GL_FALSE, glm::value_ptr(mvp));
+        gl::glUniform1ui(pickId_, id);
+        gl::glBindVertexArray(mesh.vao);
+        gl::glDrawElements(gl::GL_TRIANGLES, mesh.indexCount, gl::GL_UNSIGNED_INT, nullptr);
+    };
+
+    // The floor occludes geometry but is not a selectable entity (ID zero).
+    drawId(floor_, glm::mat4(1.0f), 0);
+    std::vector<flecs::entity_t> ids{0};
+    visitVisuals(ecs, assets, options, cube_, -1,
+                 [&](flecs::entity_t entity, const GPU_Mesh& mesh, const glm::mat4& model,
+                 glm::vec3, gl::GLuint, bool, bool)
+    {
+        const auto id = static_cast<gl::GLuint>(ids.size());
+        ids.push_back(entity);
+        drawId(mesh, model, id);
+    });
+
+    gl::GLuint hit = 0;
+    gl::glReadPixels(0, 0, 1, 1, gl::GL_RED_INTEGER, gl::GL_UNSIGNED_INT, &hit);
+    gl::glBindVertexArray(0);
+    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, 0);
+    gl::glViewport(0, 0, width, height);
+    gl::glUseProgram(0);
+
+    return hit < ids.size() ? ids[hit] : 0;
 }
