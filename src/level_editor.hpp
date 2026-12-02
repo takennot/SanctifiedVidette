@@ -1,0 +1,91 @@
+#pragma once
+
+#include "renderer.hpp"
+#include "editor_layout.hpp"
+#include "scene.hpp"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+// The editor owns its camera and selection
+class LevelEditor
+{
+    public:
+        bool active() const
+        {
+            return active_;
+        }
+
+        bool dirty() const
+        {
+            return dirty_;
+        }
+
+        flecs::entity_t selection() const
+        {
+            return selected_;
+        }
+
+        const CameraPose& camera() const
+        {
+            return camera_;
+        }
+
+        void sceneChanged(const GameWorld& ecs);
+        void toggle(GameWorld& ecs, const SceneCollection& scenes, int& sceneIndex);
+        const SceneData& playScene(const SceneCollection& scenes, int index) const;
+        void drawAssetBrowser(GameWorld& ecs, AssetCache& assets);
+        void moveCamera(const PlayerCommand& command, float dt);
+
+        // Returns a requested scene index, or -1. Save/reload operate on live ECS data.
+        int drawPanel(GameWorld& ecs, AssetCache& assets, SceneCollection& scenes, int sceneIndex);
+        void interactViewport(GameWorld& ecs, Renderer& renderer, const AssetCache& assets, const RenderOptions& options,
+                              const SceneViewport& viewport, int width, int height);
+        void handleShortcuts(GameWorld& ecs, SceneCollection& scenes, int sceneIndex, bool viewportFocused);
+
+        void cancelViewportInteraction()
+        {
+            gizmoUsing_ = false;
+        }
+
+        bool gizmoUsing() const
+        {
+            return gizmoUsing_;
+        }
+
+        void setStatus(std::string message)
+        {
+            status_ = std::move(message);
+        }
+
+    private:
+        enum class Tool
+        {
+            Move, Rotate, Scale
+        };
+
+        Tool tool_ = Tool::Move;
+
+        bool active_ = true;
+        bool dirty_ = false;
+        bool gizmoUsing_ = false;
+        bool localAxes_ = false;
+        bool snapping_ = false;
+
+        flecs::entity_t selected_ = 0;
+        CameraPose camera_{};
+        std::optional<SceneData> previewBackup_;
+        int previewSceneIndex_ = -1;
+        std::string status_ = "Select an entity or spawn a new one.";
+        std::string spawnMesh_ = "cat";
+        char filter_[128]{};
+        char assetFilter_[128]{};
+        std::vector<std::string> texturePaths_;
+
+        void refreshTextures();
+        void spawnObject(GameWorld& ecs, const AssetCache& assets);
+        void deleteSelected(GameWorld& ecs);
+        void save(GameWorld& ecs, SceneCollection& scenes, int index);
+        void reload(GameWorld& ecs, AssetCache& assets, SceneCollection& scenes, int index);
+};
