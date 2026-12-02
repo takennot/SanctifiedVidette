@@ -71,7 +71,7 @@ class GameWorld
         // for modifying current yaw according to rotation speed
         flecs::query<Orientation, const Rotation> rotating_;
         // for reading data needed to draw a scene model
-        flecs::query<const Position, const Orientation, const Scale, const Mesh, const Texture> renderables_;
+        flecs::query<const Position, const Orientation, const Scale, const Mesh> renderables_;
         // for reading goal coords
         flecs::query<const Position> goals_;
         // for displaying entity names

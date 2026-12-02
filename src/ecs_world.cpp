@@ -1,13 +1,15 @@
 #include "ecs_world.hpp"
 #include "components.hpp"
+
 #include <cmath>
+#include <algorithm>
 
 // constructor + cached queries
 GameWorld::GameWorld() :
     players_(world_.query_builder<Position, Orientation, const Player>().cached().build()),
     cameras_(world_.query_builder<const Position, const Orientation, const Player>().cached().build()),
     rotating_(world_.query_builder<Orientation, const Rotation>().cached().build()),
-    renderables_(world_.query_builder<const Position, const Orientation, const Scale, const Mesh, const Texture>().cached().build()),
+    renderables_(world_.query_builder<const Position, const Orientation, const Scale, const Mesh>().cached().build()),
     goals_(world_.query_builder<const Position>().with<Goal>().cached().build()),
     names_(world_.query_builder<const Name>().cached().build()) {}
 

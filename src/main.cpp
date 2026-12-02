@@ -9,6 +9,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <imgui.h>
+#include <ImGuizmo.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
 
@@ -27,6 +28,12 @@
 #include "player.hpp"
 #include "renderer.hpp"
 #include "scene.hpp"
+#include "level_editor.hpp"
+#include "editor_layout.hpp"
+#include "editor_style.hpp"
+#include "editor_widgets.hpp"
+#include "game_rules.hpp"
+#include <filesystem>
 
 // todo:
 // find a niche for this engine (simulation?)
