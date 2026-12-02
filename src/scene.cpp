@@ -7,6 +7,10 @@
 #include <sstream>
 #include <unordered_set>
 #include <utility>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <filesystem>
 
 namespace
 {
@@ -84,7 +88,7 @@ SceneLoadResult parseScene(std::string_view text)
     std::unordered_set<std::string> names, fields;
     // prevents duplicates & checks if all reqs are done
     bool seenPlayers[2] = {false, false};
-    int goals = 0, objects = 0;
+    int goals = 0;
 
     // capture outside local vars by ref & return sceneloadresult by value
     // return fail("bla bla bla") exits the parseScene()
@@ -171,56 +175,32 @@ SceneLoadResult parseScene(std::string_view text)
                 return fail("An entity cannot be both player and goal");
             }
 
-            if (entityData.player || entityData.goal)
+            // Visual components are independent of gameplay roles.
+            if (entityData.player)
             {
-                if (entityData.mesh || entityData.texture || entityData.rotation || fields.contains("scale"))
+                if (!fields.contains("orientation"))
                 {
-                    return fail("Players/goals use built-in visuals; mesh, texture, scale and rotation are for objects");
+                    return fail("Player needs orientation");
                 }
 
-                if (entityData.player)
+                if (std::abs(entityData.orientation.pitch) > 89)
                 {
-                    if (!fields.contains("orientation"))
-                    {
-                        return fail("Player needs orientation");
-                    }
-
-                    if (seenPlayers[entityData.player->index])
-                    {
-                        return fail("Duplicate player index");
-                    }
-
-                    seenPlayers[entityData.player->index] = true;
+                    return fail("Player pitch must be within +/-89 degrees");
                 }
-                else
+
+                if (seenPlayers[entityData.player->index])
                 {
-                    if (fields.contains("orientation"))
-                    {
-                        return fail("Goal uses a fixed orientation");
-                    }
-
-                    // Might change in the future (multiple goals, like each player has own goal OR one goal after another OR idk)
-                    if (++goals > 1)
-                    {
-                        return fail("Duplicate goal");
-                    }
+                    return fail("Duplicate player index");
                 }
+
+                seenPlayers[entityData.player->index] = true;
             }
-            else
+
+            if (entityData.goal && ++goals > 1)
             {
-                if (!entityData.mesh || !entityData.texture)
-                {
-                    return fail("Object needs mesh and texture (default or none allowed)");
-                }
-
-                // probably change in hte future
-                if (entityData.orientation.pitch != 0)
-                {
-                    return fail("Objects currently rotate around Y only; pitch must be 0");
-                }
-
-                ++objects;
+                return fail("Duplicate goal");
             }
+
             result.scene.entities.push_back(std::move(entityData));
             current.reset();
             continue;
@@ -238,11 +218,36 @@ SceneLoadResult parseScene(std::string_view text)
         }
         else if (type == "orientation")
         {
-            ok = readNumber(stream,entityData.orientation.yaw) && readNumber(stream,entityData.orientation.pitch) && std::abs(entityData.orientation.pitch) <= 89;
+            ok = readNumber(stream, entityData.orientation.yaw) && readNumber(stream, entityData.orientation.pitch);
+
+            if (ok)
+            {
+                stream >> std::ws;
+
+                if (!stream.eof())
+                {
+                    ok = readNumber(stream, entityData.orientation.roll);
+                }
+            }
         }
         else if (type == "scale")
         {
-            ok = readNumber(stream,entityData.scale.value) && entityData.scale.value > 0;
+            ok = readNumber(stream, entityData.scale.x);
+
+            entityData.scale.y = entityData.scale.x;
+            entityData.scale.z = entityData.scale.x;
+
+            if (ok)
+            {
+                stream >> std::ws;
+
+                if (!stream.eof())
+                {
+                    ok = readNumber(stream, entityData.scale.y) && readNumber(stream, entityData.scale.z);
+                }
+            }
+
+            ok = ok && entityData.scale.x > 0 && entityData.scale.y > 0 && entityData.scale.z > 0;
         }
         else if (type == "mesh")
         {
@@ -257,7 +262,7 @@ SceneLoadResult parseScene(std::string_view text)
         else if (type == "rotation")
         {
             entityData.rotation.emplace();
-            ok = readNumber(stream,entityData.rotation->degreesPerSecond);
+            ok = readNumber(stream, entityData.rotation->degreesPerSecond);
         }
         else if (type == "player")
         {
@@ -288,9 +293,9 @@ SceneLoadResult parseScene(std::string_view text)
         return fail("Missing end for entity " + current->name.value);
     }
 
-    if (result.scene.name.empty() || !seenPlayers[0] || !seenPlayers[1] || goals != 1 || objects < 2)
+    if (result.scene.name.empty() || !seenPlayers[0] || !seenPlayers[1] || goals != 1)
     {
-        return fail("Scene needs a name, both players, one goal and at least two objects");
+        return fail("Scene needs a name, both players, one goal");
     }
 
     return result;
@@ -361,6 +366,90 @@ bool SceneCollection::load(const std::vector<std::string>& paths, std::string& e
 
     // loaded all successfully
     scenes_ = std::move(next);
+    paths_ = paths;
+    error.clear();
+    return true;
+}
+
+std::string serializeScene(const SceneData& scene)
+{
+    std::ostringstream output;
+    output.imbue(std::locale::classic());
+    output << std::setprecision(std::numeric_limits<float>::max_digits10);
+    output << "# Sanctified Vidette scene\nscene " << scene.name << "\n\n";
+
+    for (const EntityData& entity : scene.entities)
+    {
+        output << "entity " << entity.name.value << '\n';
+        output << "  position " << entity.position.x << ' ' << entity.position.y << ' ' << entity.position.z << '\n';
+        output << "  orientation " << entity.orientation.yaw << ' ' << entity.orientation.pitch << ' ' << entity.orientation.roll << '\n';
+        output << "  scale " << entity.scale.x << ' ' << entity.scale.y << ' ' << entity.scale.z << '\n';
+
+        if (entity.player)
+        {
+            output << "  player " << entity.player->index + 1 << '\n';
+        }
+
+        if (entity.goal)
+        {
+            output << "  goal\n";
+        }
+
+        if (entity.mesh)
+        {
+            output << "  mesh " << entity.mesh->model << '\n';
+        }
+
+        if (entity.texture)
+        {
+            output << "  texture " << entity.texture->path << '\n';
+        }
+
+        if (entity.rotation)
+        {
+            output << "  rotation " << entity.rotation->degreesPerSecond << '\n';
+        }
+
+        output << "end\n\n";
+    }
+
+    return output.str();
+}
+
+bool saveScene(const SceneData& scene, const std::string& path, std::string& error)
+{
+    const std::string text = serializeScene(scene);
+    const auto validated = parseScene(text);
+
+    if (!validated.ok())
+    {
+        error = validated.error;
+        return false;
+    }
+
+    // Write a temporary file first so a failed write cannot truncate the original.
+    const std::filesystem::path destination(path);
+    auto temporary = destination;
+    temporary += ".tmp";
+    std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+    file << text;
+    file.close();
+
+    if (!file)
+    {
+        error = "Could not write " + temporary.string();
+        return false;
+    }
+
+    std::error_code ec;
+    std::filesystem::rename(temporary, destination, ec);
+
+    if (ec)
+    {
+        error = "Could not replace " + path + ": " + ec.message();
+        return false;
+    }
+
     error.clear();
     return true;
 }

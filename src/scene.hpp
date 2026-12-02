@@ -66,6 +66,10 @@ SceneLoadResult parseScene(std::string_view text);
 // read a file, then call parseScene()
 SceneLoadResult loadScene(const std::string& path);
 
+// serialize live component snapshots in the same format that parseScene accepts.
+std::string serializeScene(const SceneData& scene);
+bool saveScene(const SceneData& scene, const std::string& path, std::string& error);
+
 class SceneCollection
 {
     public:
@@ -86,7 +90,18 @@ class SceneCollection
             return scenes_.at(index);
         }
 
+        const std::string& path(std::size_t index) const
+        {
+            return paths_.at(index);
+        }
+
+        void replace(std::size_t index, SceneData scene)
+        {
+            scenes_.at(index) = std::move(scene);
+        };
+
     private:
+        std::vector<std::string> paths_;
         // all loaded scene data stored in memory
         std::vector<SceneData> scenes_;
 };
