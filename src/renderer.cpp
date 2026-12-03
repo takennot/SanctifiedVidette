@@ -1,6 +1,8 @@
 #include "renderer.hpp"
+#include "glm/ext/matrix_transform.hpp"
 #include "transform.hpp"
 
+#include <cstddef>
 #include <iostream>
 #include "glbinding/gl/enum.h"
 #include <glbinding/gl/gl.h>
@@ -150,6 +152,9 @@ bool Renderer::initialize()
 // A negative viewer index means the editor camera, which can see both players.
 namespace
 {
+    // returns true for non players or for editor view (viewerIndex < 0).
+    // when playing, player is only visible in multiplayer & only from other players camera.
+    // so this lets us not render own body & hide inactive p2 in sp
     bool playerVisible(const Player* player, int viewerIndex, const RenderOptions& options)
     {
         if (!player || viewerIndex < 0)
@@ -160,6 +165,9 @@ namespace
         return options.multiplayer && player->index != viewerIndex;
     }
 
+    // used by normal drawing, shadows & picking
+    // this func supplies entity id, gpu mesh, model matrix, tint, texture id, textured flag & indicator flag to the caller.
+    // that caller decides whether to shade, draw shadow or output a picking id.
     template<class Draw>
     void visitVisuals(const GameWorld& ecs, const AssetCache& assets, const RenderOptions& options, const GPU_Mesh& cube, int viewerIndex, Draw&& draw)
     {
@@ -201,11 +209,23 @@ namespace
             }
 
             const bool textured = !texture || texture->path != "none";
-            draw(entity.id(), *mesh, entityModelMatrix(position, orientation, scale, player != nullptr), glm::vec3(1), textureId, textured, false);
+            // this is for -z facing meshes
+            // draw(entity.id(), *mesh, entityModelMatrix(position, orientation, scale, player != nullptr), glm::vec3(1), textureId, textured, false);
+
+            glm::mat4 model = entityModelMatrix(position, orientation, scale, player != nullptr);
+
+            if (player != nullptr)
+            {
+                model = glm::rotate(model, glm::radians(180.0f), glm::vec3(0, 1, 0));
+            }
+
+            draw(entity.id(), *mesh, model, glm::vec3(1), textureId, textured, false);
         });
 
+        // Lowkey could replace this with a flecs query
         // Required gameplay entities still have a visible fallback if their Mesh is removed.
         // The direction marker is independent of the chosen player mesh.
+        // so this loop loops all scene ids and checks player/goal
         for (auto entity : ecs.entities())
         {
             const Player* player = entity.try_get<Player>();
@@ -226,6 +246,7 @@ namespace
             const auto base = entityModelMatrix(data.position, data.orientation, data.scale, player != nullptr);
             const glm::vec3 color = player && player->index == 0 ? glm::vec3(0.26f,0.72f,1.0f) : glm::vec3(1.0f,0.52f,0.18f);
 
+            // draw a cube with local offset, dimensions & tint
             auto part = [&](glm::vec3 offset, glm::vec3 dimensions, glm::vec3 tint)
             {
                 // Texture overrides are also usable on the procedural fallback geometry.
@@ -235,9 +256,12 @@ namespace
                     textureId = assets.findTexture(data.texture->path);
                 }
 
+                // translateSCale makes local transform
                 draw(entity.id(), cube, base * translateScale(offset, dimensions), tint, textureId, textureId != 0, false);
             };
 
+            // if player has no mesh - draw body + head
+            // if goal has no mesh - draw pillar + cap
             if (!data.mesh)
             {
                 if (player)
@@ -250,29 +274,6 @@ namespace
                     part({0,0,0}, {0.8f,1.5f,0.8f}, {0.2f,1.0f,0.38f});
                     part({0,0.98f,0}, {1.1f,0.18f,1.1f}, {0.93f,0.89f,0.24f});
                 }
-            }
-
-            if (player)
-            {
-                // Inverse camera view maps a local -Z arrow onto the actual camera forward vector.
-                const glm::mat4 facing = glm::inverse(viewMatrix(CameraPose{data.position, data.orientation}));
-                float length = 2.0f;
-
-                if (data.mesh)
-                {
-                    if (const auto* asset = assets.find(data.mesh->model))
-                    {
-                        const float largestScale = std::max({data.scale.x, data.scale.y, data.scale.z});
-                        length = std::max(length, asset->radius * largestScale + 1.0f);
-                    }
-                }
-                else
-                {
-                    length = std::max(length, 1.8f * std::max({data.scale.x, data.scale.y, data.scale.z}));
-                }
-
-                draw(entity.id(), cube, facing * translateScale({0, 0, -length / 2}, {0.045f, 0.045f, length}), color, 0, false, true);
-                draw(entity.id(), cube, facing * translateScale({0, 0, -length}, {0.16f, 0.16f, 0.16f}), color, 0, false, true);
             }
         }
     }

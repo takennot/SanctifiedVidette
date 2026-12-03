@@ -371,10 +371,14 @@ bool SceneCollection::load(const std::vector<std::string>& paths, std::string& e
     return true;
 }
 
+// parser but inverted lol
 std::string serializeScene(const SceneData& scene)
 {
+    // builds text in memory
     std::ostringstream output;
+    // stable formatting like with . and ,
     output.imbue(std::locale::classic());
+    // floats should have max 10 digits because why do you need more
     output << std::setprecision(std::numeric_limits<float>::max_digits10);
     output << "# Sanctified Vidette scene\nscene " << scene.name << "\n\n";
 

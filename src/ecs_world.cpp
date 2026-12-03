@@ -138,13 +138,17 @@ Position GameWorld::goalPosition() const
 
 flecs::entity_t GameWorld::spawn(const EntityData& data)
 {
+    // create new entity in the world
+    // auto entity is an id
     auto entity = world_.entity();
 
+    // attach components with value
     entity.set<Name>(data.name);
     entity.set<Position>(data.position);
     entity.set<Orientation>(data.orientation);
     entity.set<Scale>(data.scale);
 
+    // attach or add optional components
     if (data.player)
     {
         entity.set<Player>(*data.player);
@@ -170,13 +174,16 @@ flecs::entity_t GameWorld::spawn(const EntityData& data)
         entity.set<Rotation>(*data.rotation);
     }
 
+    // store the id for scene ownership
     entities_.push_back(entity);
 
+    // return the id so new object is instantly selected
     return entity.id();
 }
 
 bool GameWorld::readEntity(flecs::entity_t id, EntityData& data) const
 {
+    // check if id is ok
     if (!id || !world_.is_alive(id))
     {
         return false;
@@ -185,16 +192,19 @@ bool GameWorld::readEntity(flecs::entity_t id, EntityData& data) const
     // All scene entities have Name and Position; internal Flecs entities do not.
     flecs::entity entity(world_.c_ptr(), id);
 
+    // check if has name or pos (those are mandatory)
     if (!entity.has<Name>() || !entity.has<Position>())
     {
         return false;
     }
 
     data = {};
+    // try_get returns a pointer or a null
     data.name = *entity.try_get<Name>();
     data.position = *entity.try_get<Position>();
 
     // Optional components may be absent. Dont retain a component pointer across edits.
+    // this declares and tests a pointer in one go
     if (const auto* orientation = entity.try_get<Orientation>())
     {
         data.orientation = *orientation;
@@ -226,28 +236,36 @@ bool GameWorld::readEntity(flecs::entity_t id, EntityData& data) const
     }
 
     data.goal = entity.has<Goal>();
+
     return true;
 }
 
+// deletes whole ecs entity
 bool GameWorld::erase(flecs::entity_t id)
 {
+    // searches active scene ids
+    // lambda captures id by value, compares ids & returns a bool
     auto found = std::find_if(entities_.begin(), entities_.end(), [id](auto entity)
     {
         return entity.id() == id;
     });
 
+    // if iterator is end(), then its not found in this scene
     if (found == entities_.end())
     {
         return false;
     }
 
     // still need 2 players + 1 goal
+    // so we dont delete those
     if (found->has<Player>() || found->has<Goal>())
     {
         return false;
     }
 
+    // the actual deletion
     found->destruct();
+    // remove id from tracking vector
     entities_.erase(found);
 
     return true;
@@ -255,6 +273,7 @@ bool GameWorld::erase(flecs::entity_t id)
 
 bool GameWorld::editEntity(flecs::entity_t id, const EntityData& data)
 {
+    // scan full vector until id match
     for (auto entity : entities_)
     {
         if (entity.id() != id)
@@ -301,16 +320,22 @@ bool GameWorld::editEntity(flecs::entity_t id, const EntityData& data)
     return false;
 }
 
+// live state back into scene data
 SceneData GameWorld::snapshot(const std::string& sceneName) const
 {
+    // make new scenedata
     SceneData scene;
+    //get name from caller
     scene.name = sceneName;
 
+    // go through current scene ids
     for (auto entity : entities_)
     {
+        // read each entity
         EntityData data;
         if (readEntity(entity.id(), data))
         {
+            // move if successfull into the vector
             scene.entities.push_back(std::move(data));
         }
     }

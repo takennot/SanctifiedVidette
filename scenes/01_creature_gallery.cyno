@@ -1,96 +1,103 @@
-# Week 5 ECS scene: each entity is a block of components.
+# Sanctified Vidette scene
 scene Creature Gallery
 
 entity Player 1
-  position -7 2.2 11
-  orientation -65 -8
+  position -7 2.20000005 11
+  orientation -65 -8 0
+  scale 1 1 1
   player 1
+  mesh cat
 end
 
 entity Player 2
-  position 7 2.2 11
-  orientation -115 -8
+  position 7 2.20000005 11
+  orientation -115 -8 0
+  scale 5 5 5
   player 2
+  mesh fishclown
 end
 
 entity Goal
-  position 0 1.2 -19
+  position 0 1.20000005 -19
+  orientation 0 0 0
+  scale 1 1 1
   goal
 end
 
 entity bunny_1
-  position -10 -0.8 -2
+  position -10 -0.800000012 -2
+  orientation 20 0 0
+  scale 1 1 1
   mesh bunny
   texture default
-  scale 1.0
-  orientation 20 0
 end
 
 entity teapot_1
-  position 10 -0.8 -3
+  position 10 -0.800000012 -3
+  orientation 45 0 0
+  scale 0.0199999996 0.0199999996 0.0199999996
   mesh teapot
   texture default
-  scale 0.02
-  orientation 45 0
   rotation 12
 end
 
 entity cat_1
-  position -5 1.2 -5
+  position -5 1.20000005 -5
+  orientation 0 0 0
+  scale 3 3 3
   mesh cat
   texture default
-  scale 3.0
-  orientation 0 0
   rotation 30
 end
 
 entity monkey_1
-  position 5 0.7 -5
+  position 5 0.699999988 -5
+  orientation 180 0 0
+  scale 1.10000002 1.10000002 1.10000002
   mesh monkey
   texture default
-  scale 1.1
-  orientation 180 0
   rotation 20
 end
 
 entity fishclown_1
-  position 0 0.2 -10
+  position 0 0.200000003 -10
+  orientation 90 0 0
+  scale 9 9 9
   mesh fishclown
   texture default
-  scale 9.0
-  orientation 90 0
   rotation 8
 end
 
 entity bunny_2
-  position -12 -0.8 -13
+  position -12 -0.800000012 -13
+  orientation 0 0 0
+  scale 1.20000005 1.20000005 1.20000005
   mesh bunny
   texture default
-  scale 1.2
-  orientation 0 0
 end
 
 entity teapot_2
-  position 12 -0.8 -14
+  position 12 -0.800000012 -14
+  orientation 0 0 0
+  scale 0.0250000004 0.0250000004 0.0250000004
   mesh teapot
   texture default
-  scale 0.025
-  orientation 0 0
   rotation -15
 end
 
 entity monkey_2
-  position 6 0.7 -16
+  position 6 0.699999988 -16
+  orientation -30 0 0
+  scale 1.10000002 1.10000002 1.10000002
   mesh monkey
   texture default
-  scale 1.1
-  orientation -30 0
 end
 
 entity cat_2
-  position -6 1.2 -16
+  position -6 1.20000005 -16
+  orientation 45 0 0
+  scale 2.5 2.5 2.5
   mesh cat
   texture default
-  scale 2.5
-  orientation 45 0
 end
+

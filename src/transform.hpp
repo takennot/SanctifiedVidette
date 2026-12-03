@@ -7,24 +7,32 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+// helper functions for matrix math
+
 // shared by editor, renderer & picker.
-// Rz * Ry * Rx
+// Rz * Ry * Rx.
+// Before, the renderer made the matrices internally, but now three parts need the same transformation - normal rendering, picking pass & gizmo.
+// if they would accidentally calculate different matrices - object can be picked at one place & shown at another.
+// So, this is a helper to create a model matrix
 inline glm::mat4 modelMatrix(const Position& position, const Orientation& orientation, const Scale& scale)
 {
+    // create translation matrix from 4x4 identity matrix
     const glm::mat4 translation = glm::translate(glm::mat4(1.0f), glm::vec3(position.x, position.y, position.z));
     glm::mat4 rotation(1.0f);
 
+    // add the rotation
     rotation = glm::rotate(rotation, glm::radians(orientation.roll), glm::vec3(0, 0, 1));
     rotation = glm::rotate(rotation, glm::radians(orientation.yaw), glm::vec3(0, 1, 0));
     rotation = glm::rotate(rotation, glm::radians(orientation.pitch), glm::vec3(1, 0, 0));
 
+    // lastly scale it up
+    // which should follow the M = T * Rz * Ry * Rx * S
     return glm::scale(translation * rotation, glm::vec3(scale.x, scale.y, scale.z));
 }
 
 // Local -z of their mesh points in the same direction as their camera.
 // Roll is visual only - viewMatrix ignores it so first person controls remain stable.
-inline glm::mat4 entityModelMatrix(const Position& position, const Orientation& orientation,
-                                   const Scale& scale, bool isPlayer)
+inline glm::mat4 entityModelMatrix(const Position& position, const Orientation& orientation, const Scale& scale, bool isPlayer)
 {
     if (!isPlayer)
     {

@@ -22,6 +22,7 @@
 #include <vector>
 
 // what should be created when scene is activated.
+// Description of a scene entity.
 struct EntityData
 {
     Name name;
@@ -74,6 +75,7 @@ class SceneCollection
 {
     public:
         // read multiple paths and report whether loading them all worked.
+        // builds a temp vec & replaces scenes_ & paths_ only if all files have loaded successfully.
         bool load(const std::vector<std::string>& paths, std::string& error);
 
         // number of scenes
@@ -95,6 +97,8 @@ class SceneCollection
             return paths_.at(index);
         }
 
+        // take scenedata by value & move to existing slot.
+        // this avoids reparsing whole scene list after successfull save
         void replace(std::size_t index, SceneData scene)
         {
             scenes_.at(index) = std::move(scene);
