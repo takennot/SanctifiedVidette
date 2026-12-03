@@ -179,6 +179,7 @@ namespace EditorWidgets
 
             ImGui::BeginGroup();
             ImGui::PushID(axis);
+            ImGui::AlignTextToFramePadding();
             ImGui::TextColored(colors[axis], "%s", axes[axis]);
             ImGui::SetNextItemWidth(width);
             changed |= ImGui::DragFloat("##value", &values[axis], speed, minimum, maximum, "%.3f");
