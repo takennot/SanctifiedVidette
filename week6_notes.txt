@@ -14,3 +14,9 @@ AssetCache owns the reusable meshes & texture gpu resources. Components only ref
 Renderer reads the ecs, draws the scene & performs selection. Does not own player pos. ViewportTarget owns the offscreen framebuffer, not scene or camera.
 
 components - scale is now xyz, orientation got roll added.
+
+picking a mesh - is a separate gpu pass
+ray cast feels unreliable + gotta do the bounding boxes bs
+reading color at mouse coord also feels weird.
+SO. We draw the same geometry into an int framebuffer, using a distinct unsigned int id for each submitted visual.
+depth testing chooses the closest visible fragment. The renderer reads one int from the clicked pixel & maps it back to the full flecs id.

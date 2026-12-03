@@ -420,6 +420,7 @@ void Renderer::drawViewport(int x, int y, int width, int height, int viewerIndex
     gl::glUseProgram(program_);
 
     // choose this viewer's camera
+    // choose separate editor pose if supplied, otherwise the gameplay camera
     const glm::mat4 view = viewMatrix(editorCamera ? *editorCamera : ecs.camera(viewerIndex));
     const glm::mat4 projection = projectionMatrix(width, height, options);
 
@@ -455,6 +456,7 @@ void Renderer::drawViewport(int x, int y, int width, int height, int viewerIndex
         // Example with red color - if floor is 0.4 in red value and shadow is 0.02 in red - 0.02 * 0.52 (because we set alpha to 0.52 in the frag shader) + 0.4 * 0.48 (because 100-52) = 0.2024
         gl::glBlendFunc(gl::GL_SRC_ALPHA, gl::GL_ONE_MINUS_SRC_ALPHA);
 
+        // -1 index for camera means editor camera so both players can be seen
         drawWorld(ecs, assets, options, true, editorCamera ? -1 : viewerIndex);
 
         gl::glDisable(gl::GL_BLEND);
@@ -507,6 +509,7 @@ void Renderer::shutdown()
     program_ = 0;
 }
 
+// since viewport panel can resize now, width & height should come from scene render target instead of glfw window
 glm::mat4 Renderer::projectionMatrix(int width, int height, const RenderOptions& options)
 {
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
