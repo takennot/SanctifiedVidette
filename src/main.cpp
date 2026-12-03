@@ -71,26 +71,6 @@ namespace
         // set title to show the scene name
         glfwSetWindowTitle(window, ("Sanctified Vidette | " + scene.name).c_str());
     }
-
-    // IMGUI MY BELOVED
-    // btw this might break on high-dpi systems.
-    // if that happens, use imgui display dimensions for the overlay
-    void overlayPlayerLabels(int width, int height, bool multiplayer)
-    {
-        // lets us draw simple 2d ui primitives over the scene :D
-        auto* foreground = ImGui::GetForegroundDrawList();
-        // put label at screen pos. args are position, color, text
-        // IM_COL32 is (r,g,b,a)
-        foreground->AddText(ImVec2(12.0f, static_cast<float>(height - 29)), IM_COL32(80, 190, 255, 255), "PLAYER 1");
-
-        if (multiplayer)
-        {
-            // width / 2 is for finding the dividing line between left & right player views
-            foreground->AddText(ImVec2(static_cast<float>(width / 2 + 12), static_cast<float>(height - 29)), IM_COL32(255, 160, 80, 255), "PLAYER 2");
-            // creates a vertical line that is 2 pixels wide
-            foreground->AddLine(ImVec2(static_cast<float>(width/2),0), ImVec2(static_cast<float>(width/2), static_cast<float>(height)), IM_COL32(220,220,220,180), 2.0f);
-        }
-    }
 }
 
 int main()
@@ -195,7 +175,27 @@ int main()
     // so that it can chain previous callbacks
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
-    ImGui::StyleColorsDark();
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    ImGui::GetIO().IniFilename = "sanctified-layout-v2.ini";
+    applyEditorStyle();
+    const std::string iconAtlasPath = "assets/engine/icons/lucide/atlas.png";
+
+    if (std::filesystem::exists(iconAtlasPath))
+    {
+        EditorWidgets::setIconAtlas(static_cast<ImTextureID>(assets.loadOrGetTexture(iconAtlasPath)));
+    }
+
+    // Optional font. Fallback to imgui default.
+    if (std::filesystem::exists("assets/engine/fonts/Inter_28pt-Regular.ttf"))
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        if (auto* font = io.Fonts->AddFontFromFileTTF("assets/engine/fonts/Inter_28pt-Regular.ttf", 20.0f))
+        {
+            io.FontDefault = font;
+        }
+    }
+
+    ImGuizmo::SetImGuiContext(ImGui::GetCurrentContext());
     // Register our callbacks first: imgui installs its own and chains ours.
     InputSystem inputs;
     inputs.attach(window);
@@ -211,6 +211,7 @@ int main()
     {
         bool quit = false;
         bool toggleMultiplayer = false;
+        bool toggleEditor = false;
         int selectScene = -1;
     } requests;
 
@@ -223,6 +224,7 @@ int main()
     // Global, even if imgui captures keys
     actions.bindKey("Quit", GLFW_KEY_ESCAPE, 0, true);
     actions.bindKey("ToggleMultiplayer", GLFW_KEY_F4);
+    actions.bindKey("ToggleEditor", GLFW_KEY_F5, 0, true);
     actions.bindKey("Scene1", GLFW_KEY_F1);
     actions.bindKey("Scene2", GLFW_KEY_F2);
     actions.bindKey("Scene3", GLFW_KEY_F3);
@@ -234,6 +236,11 @@ int main()
         {
             requests.quit = true;
             lastAction = "Quit: pressed";
+        });
+
+    actions.onPress("ToggleEditor", [&]
+        {
+            requests.toggleEditor = true;
         });
 
     actions.onPress("ToggleMultiplayer", [&]
@@ -271,6 +278,10 @@ int main()
     GameWorld ecs;
     int sceneIndex = 0;
     applyScene(scenes, sceneIndex, ecs, window);
+    LevelEditor editor;
+    ViewportTarget viewportTarget;
+    editor.sceneChanged(ecs);
+    std::string displayedSceneName = scenes.at(sceneIndex).name;
     double lastTime = glfwGetTime();
 
     // frame order
@@ -300,25 +311,127 @@ int main()
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
+        ImGuizmo::BeginFrame();
 
-        // draw debug ui returns one frame ui requests for things like scene selection and/or resetting players
-        const UiActions ui = drawDebugUI(settings, scenes, sceneIndex, assets, inputs, ecs, lastAction);
-        // exposes capture flags indicating if ui needs keyboard/mouse
-        const ImGuiIO& io = ImGui::GetIO();
-        // dispatches key actions, reads held input, samples the controller & returns commands for p1 & p2
-        const FrameCommands cmd = inputs.buildCommands(window, dt, settings.render.multiplayer,
-                                                       io.WantCaptureKeyboard, io.WantCaptureMouse,
-                                                       settings.gamepadForP2);
+        const bool toolbarToggle = drawDockspace(editor.active(), editor.dirty(), scenes.at(sceneIndex).name.c_str(), ecs.entityCount());
 
-        // act on one frame action requests
-        if (requests.quit)
+        // Play mode disables editor changes.
+        if (editor.active())
         {
-            glfwSetWindowShouldClose(window, GLFW_TRUE);
+            editor.drawAssetBrowser(ecs, assets);
+        }
+        else
+        {
+            if (ImGui::Begin("Asset Browser"))
+            {
+                ImGui::TextDisabled("Stop play mode to edit assets.");
+            }
+
+            ImGui::End();
+
+            if (ImGui::Begin("Level Editor"))
+            {
+                ImGui::TextDisabled("Play-testing. Stop (F5) to resume editing.");
+            }
+
+            ImGui::End();
+
+            if (ImGui::Begin("Inspector"))
+            {
+                ImGui::TextDisabled("Inspector is read-only during play mode.");
+            }
+
+            ImGui::End();
         }
 
-        if (requests.toggleMultiplayer)
+        // draw debug ui returns one frame ui requests for things like scene selection and/or resetting players.
+        // available in both modes.
+        UiActions ui = drawDebugUI(settings, scenes, sceneIndex, assets, inputs, ecs, lastAction);
+
+        if (editor.active())
+        {
+            const int editorScene = editor.drawPanel(ecs, assets, scenes, sceneIndex);
+
+            if (editorScene >= 0)
+            {
+                ui.selectScene = editorScene;
+            }
+        }
+
+        // exposes capture flags indicating if ui needs keyboard/mouse.
+        // Begin the dockable scene window and queue its framebuffer texture.
+        // The image will be drawn by imgui after the world is rendered below.
+        const SceneViewport viewport = beginSceneViewport(viewportTarget);
+        const ImGuiIO& io = ImGui::GetIO();
+
+        const bool popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        const bool sceneFocused = viewport.visible && viewport.focused && !popupOpen;
+        const bool sceneMouse = viewport.visible && viewport.hovered && !popupOpen;
+
+        if (!sceneFocused)
+        {
+            inputs.releaseMouse(window);
+        }
+
+
+        // WantCaptureMouse is normally true over any docked window, including the scene image. Only the image itself may start camera look.
+        const bool keyboardCaptured = !sceneFocused || io.WantTextInput || ImGui::IsAnyItemActive() || editor.gizmoUsing();
+        const bool mouseCaptured = !sceneMouse || editor.gizmoUsing();
+        // dispatches key actions, reads held input, samples the controller & returns commands for p1 & p2
+        const FrameCommands cmd = inputs.buildCommands(window, dt, !editor.active() && settings.render.multiplayer, keyboardCaptured,
+                                                       mouseCaptured, settings.gamepadForP2 && sceneFocused);
+
+        // act on one frame action requests
+        // Avoid losing edits when Escape or the window close button is pressed.
+        if (requests.quit || glfwWindowShouldClose(window))
+        {
+            if (editor.dirty())
+            {
+                glfwSetWindowShouldClose(window, GLFW_FALSE);
+                ImGui::OpenPopup("Quit without saving?");
+            }
+            else
+            {
+                glfwSetWindowShouldClose(window, GLFW_TRUE);
+            }
+        }
+
+        if (ImGui::BeginPopupModal("Quit without saving?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            ImGui::TextUnformatted("Your scene has unsaved edits.");
+
+            if (ImGui::Button("Discard and quit"))
+            {
+                glfwSetWindowShouldClose(window, GLFW_TRUE);
+                ImGui::CloseCurrentPopup();
+            }
+
+            ImGui::SameLine();
+
+            if (ImGui::Button("Cancel"))
+            {
+                ImGui::CloseCurrentPopup();
+            }
+
+            ImGui::EndPopup();
+        }
+
+        if (requests.toggleMultiplayer && !editor.active())
         {
             settings.render.multiplayer = !settings.render.multiplayer;
+        }
+
+        bool toggledEditor = requests.toggleEditor || toolbarToggle;
+
+        if (toggledEditor)
+        {
+            editor.toggle(ecs, scenes, sceneIndex);
+            inputs.releaseMouse(window);
+
+            if (!editor.active())
+            {
+                ImGui::SetWindowFocus("Scene Viewport");
+            }
         }
 
         // game logic stuff - changes players, worldtime, active scene etc
@@ -329,52 +442,146 @@ int main()
         // save the new scene index
         // call applyscene
         // release mouse capture just in case
-        if (nextScene >= 0 && nextScene < static_cast<int>(scenes.count()) && nextScene != sceneIndex)
+        if (!toggledEditor && nextScene >= 0 && nextScene < static_cast<int>(scenes.count()) && nextScene != sceneIndex)
         {
-            sceneIndex = nextScene;
-            applyScene(scenes, sceneIndex, ecs, window); // teleports both players
-            inputs.releaseMouse(window);
+            if (editor.active() && editor.dirty())
+            {
+                editor.setStatus("Save or reload your edits before switching scenes.");
+            }
+            else
+            {
+                sceneIndex = nextScene;
+                ecs.activate(editor.active() ? scenes.at(sceneIndex) : editor.playScene(scenes, sceneIndex));
+
+                if (editor.active())
+                {
+                    editor.sceneChanged(ecs);
+                }
+
+                inputs.releaseMouse(window);
+            }
         }
 
         // maybe move this after player update, otherwise they theoretically can move during the same frame if moving key was held.
         // but who cares
-        if (ui.resetPlayers)
+        if (ui.resetPlayers && !editor.active())
         {
-            ecs.resetPlayers(scenes.at(static_cast<std::size_t>(sceneIndex)));
+            ecs.resetPlayers(editor.playScene(scenes, sceneIndex));
         }
 
         const float animationFactor = settings.animate ? settings.animationSpeed * (settings.reverseAnimation ? -1.0f : 1.0f) : 0.0f;
-        ecs.update(cmd, settings.render.multiplayer, dt, animationFactor);
+
+        if (!toggledEditor)
+        {
+            if (editor.active())
+            {
+                if (sceneFocused)
+                {
+                    editor.moveCamera(cmd.player[0], dt);
+                }
+            }
+            else
+            {
+                ecs.update(cmd, settings.render.multiplayer, dt, animationFactor);
+                // Only gameplay can complete a goal;
+                // any active player may reach it.
+                const Position goal = ecs.goalPosition();
+                const Position playerOne = ecs.camera(0).position;
+                const Position playerTwo = ecs.camera(1).position;
+
+                if (anyActivePlayerReachedGoal(playerOne, playerTwo, goal, settings.render.multiplayer))
+                {
+                    inputs.releaseMouse(window);
+                    const auto nextLevel = nextLevelAfterGoal(sceneIndex, scenes.count());
+
+                    if (nextLevel)
+                    {
+                        sceneIndex = *nextLevel;
+                        ecs.activate(editor.playScene(scenes, sceneIndex));
+                        lastAction = "Goal reached - next level";
+                    }
+                    else
+                    {
+                        // At the last level, restore the original editing snapshot.
+                        editor.toggle(ecs, scenes, sceneIndex);
+                        editor.setStatus("Final goal reached. Playtest complete!");
+                        lastAction = "All levels completed";
+                        toggledEditor = true;
+                    }
+                }
+            }
+        }
+
+        if (displayedSceneName != scenes.at(sceneIndex).name)
+        {
+            displayedSceneName = scenes.at(sceneIndex).name;
+            glfwSetWindowTitle(window, ("Sanctified Vidette | " + displayedSceneName).c_str());
+        }
 
         // after doing the one frame action, clear the requests so they won't happen in the next frame
         requests = {};
         // since line above resets selectScene to 0, we gotta set it to -1 here, so scene doesn't change
         requests.selectScene = -1;
 
-        // get framebuffer pixel dimensions in case if windw resized
-        int width = 0, height = 0;
-        glfwGetFramebufferSize(window, &width, &height);
-
-        // inc ase if minimzied
-        if (width > 0 && height > 0)
+        // A scene image may be docked, floating, hidden behind a tab, or resized.
+        // Its framebuffer has its own pixel dimensions, independent of the window.
+        if (viewport.visible)
         {
-            // if splitscreen - move p1 camera to left, p2 to right.
-            // if not - render only p1, tho p2 camera still exists, its just not rendered nor updated
-            if (settings.render.multiplayer)
-            {
-                const int leftWidth = width / 2;
+            const int sceneWidth = viewportTarget.width();
+            const int sceneHeight = viewportTarget.height();
 
-                renderer.drawViewport(0, 0, leftWidth, height, 0, ecs, assets, settings.render);
-                renderer.drawViewport(leftWidth, 0, width-leftWidth, height, 1, ecs, assets, settings.render);
+            if (editor.active())
+            {
+                // Match the existing solid, two sided picking pass.
+                RenderOptions editorOptions = settings.render;
+                editorOptions.cullFaces = false;
+                editorOptions.polygonMode = 0;
+                editorOptions.showNormals = false;
+                editorOptions.textures = true;
+
+                if (!toggledEditor)
+                {
+                    editor.interactViewport(ecs, renderer, assets, editorOptions, viewport, sceneWidth, sceneHeight);
+                    editor.handleShortcuts(ecs, scenes, sceneIndex, sceneFocused);
+                }
+
+                viewportTarget.begin();
+                renderer.drawViewport(0, 0, sceneWidth, sceneHeight, 0, ecs, assets, editorOptions, &editor.camera(), editor.selection());
             }
             else
             {
-                renderer.drawViewport(0, 0, width, height, 0, ecs, assets, settings.render);
+                viewportTarget.begin();
+
+                if (settings.render.multiplayer)
+                {
+                    const int leftWidth = sceneWidth / 2;
+                    renderer.drawViewport(0, 0, leftWidth, sceneHeight, 0, ecs, assets, settings.render);
+                    renderer.drawViewport(leftWidth, 0, sceneWidth - leftWidth, sceneHeight, 1, ecs, assets, settings.render);
+                }
+                else
+                {
+                    renderer.drawViewport(0, 0, sceneWidth, sceneHeight, 0, ecs, assets, settings.render);
+                }
             }
 
-            // draw the player text
-            overlayPlayerLabels(width, height, settings.render.multiplayer);
+            viewportTarget.resolve();
+            drawViewportLabels(viewport, editor.active(), settings.render.multiplayer, editor.dirty());
         }
+        else
+        {
+            editor.cancelViewportInteraction();
+
+            if (editor.active() && !toggledEditor)
+            {
+                editor.handleShortcuts(ecs, scenes, sceneIndex, false);
+            }
+        }
+        // Scene Viewport
+        ImGui::End();
+
+        // get framebuffer pixel dimensions in case if windw resized
+        int width = 0, height = 0;
+        glfwGetFramebufferSize(window, &width, &height);
 
         // finish building imgui draw commands
         ImGui::Render();
@@ -385,6 +592,9 @@ int main()
             // otherwise after p2 view the ui might be draw into the wrong half
             // draw ui over the scene, then display finished frame by swapping buffers
             gl::glViewport(0, 0, width, height);
+            gl::glDisable(gl::GL_SCISSOR_TEST);
+            gl::glClearColor(0.06f, 0.06f, 0.07f, 1.0f);
+            gl::glClear(gl::GL_COLOR_BUFFER_BIT);
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
             glfwSwapBuffers(window);
         }
@@ -397,6 +607,7 @@ int main()
     ImGui_ImplGlfw_Shutdown();
     inputs.detach(window);
     ImGui::DestroyContext();
+    viewportTarget.shutdown();
     assets.clear();
     renderer.shutdown();
     glfwDestroyWindow(window);
