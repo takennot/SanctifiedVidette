@@ -1,0 +1,16 @@
+new (ish) stuff: main editor, docking & editor polishing
+
+main editor related stuff - editing live entities, select using geometry, transform, save & reload: ecs_world, scene, level_editor, renderer, object picking shaders, transform
+docking stuff - 3D world should use one of the imgui panels & be movable/resizable: viewport_target, viewport_coordinates, editor_layout, main (actually I should probably make main less bloated)
+editor polish - add more pzazz & oomph: editor_widgets, editor_style, level_editor, renderer, game_rules, asset_cache, main
+
+current flow:
+check level_editor.png
+
+GameWorld owns live components in Flecs. entities_ is a vector of ids used for scene lifetime. It is not a vector of all component data.
+SceneCollection owns parsed descriptions & source paths. It changes after a successful save or reload.
+LevelEditor owns camera pose, selected flecs id, dirty flag, ui settings & temp playtest backup. It reads copies of components & commits edits to the real world.
+AssetCache owns the reusable meshes & texture gpu resources. Components only refer to them by name / paths. Deleting a scene entity does not delete the cached mesh shared by others.
+Renderer reads the ecs, draws the scene & performs selection. Does not own player pos. ViewportTarget owns the offscreen framebuffer, not scene or camera.
+
+components - scale is now xyz, orientation got roll added.
