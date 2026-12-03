@@ -288,12 +288,13 @@ void Renderer::drawWorld(const GameWorld& ecs, const AssetCache& assets,
                  glm::vec3 tint, gl::GLuint texture, bool textured, bool indicator)
     {
         // Direction markers are selectable geometry, but they do not cast shadows.
-        if (shadow && indicator)
+        if (shadow)
         {
             return;
         }
 
-        if (id == selected && !shadow && !indicator)
+        // if selected make it warmer
+        if (id == selected && !shadow)
         {
             tint *= glm::vec3(1.0f, 0.78f, 0.38f);
         }
