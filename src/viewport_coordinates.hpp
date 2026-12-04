@@ -11,6 +11,8 @@ struct ViewportPixel
 
 // Convert imguis top left coordinates to opengl framebuffer pixels.
 // A moved/docked viewport and high DPI framebuffer are handled the same way.
+// this helper subtracts image origin, checks that result is finite & inside the image, scales relative pos into texture pixel dimensions, then flips Y because opengl.
+// returns optional because some mouse coords have valid pixel
 inline std::optional<ViewportPixel> viewportPixel(float mouseX, float mouseY, float originX, float originY, float logicalWidth, float logicalHeight,
                                                   int pixelWidth, int pixelHeight)
 {

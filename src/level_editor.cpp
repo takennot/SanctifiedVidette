@@ -13,6 +13,8 @@
 
 namespace
 {
+    // displays current model key, opens a combo listing assets.items(), copies selected name into passed string ref
+    // returns true when item is selected.
     bool meshCombo(const char* label, std::string& model, const AssetCache& assets)
     {
         bool changed = false;
@@ -34,11 +36,16 @@ namespace
         return changed;
     }
 
+    // check if finite (oh really?)
     bool finite3(const float* values)
     {
         return std::isfinite(values[0]) && std::isfinite(values[1]) && std::isfinite(values[2]);
     }
 
+    // convert strings to lowercase & find to check substring
+    // empty filter matches all
+    // copies allocate strings on each call, not very good
+    // TODO: optimize it for large lists
     bool matchesFilter(const std::string& name, const char* filter)
     {
         auto lower = [](std::string text)
@@ -55,6 +62,12 @@ namespace
     }
 }
 
+// clear selection, dirty & gizmo state
+// because new activated scene has new entity ids
+// reset playtest backup
+// start from p1 camera pose + offset
+// refresh texture paths
+// this is called after intitial activation, edit mode scene changes & successful reload
 void LevelEditor::sceneChanged(const GameWorld& ecs)
 {
     selected_ = 0;
@@ -69,6 +82,8 @@ void LevelEditor::sceneChanged(const GameWorld& ecs)
     refreshTextures();
 }
 
+// entering play - capture current ecs into scenedata, record scene index, set active false, clear selection & drag state
+// return to edit - set active true, restore original scene index, activate backup (in case if there are destroyed / created entities), clear backup & selection.
 void LevelEditor::toggle(GameWorld& ecs, const SceneCollection& scenes, int& sceneIndex)
 {
     if (active_)
@@ -121,6 +136,8 @@ void LevelEditor::moveCamera(const PlayerCommand& command, float dt)
     }
 }
 
+// start with deafult & none
+// go through all textures
 void LevelEditor::refreshTextures()
 {
     texturePaths_ = {"default", "none"};
@@ -153,6 +170,14 @@ void LevelEditor::refreshTextures()
     std::sort(texturePaths_.begin() + 2, texturePaths_.end());
 }
 
+// check if mesh exists in cache, build entitydata with mesh & texture
+// spawn pos is camera pos plus norm forward * 6
+// snapshot scene to collect existing names & find usable scale from first entity using that mesh
+// otherwise use special defaults for teapot & fishclown (because teapot is fucking huge, and fish is size of a molecule)
+// name it old name + 1
+// ecs.spawn(data) creates entity & returns selected id
+// mark dirty, set status
+// TODO: optimize for bigger editor
 void LevelEditor::spawnObject(GameWorld& ecs, const AssetCache& assets)
 {
     if (!assets.find(spawnMesh_))
@@ -208,6 +233,9 @@ void LevelEditor::spawnObject(GameWorld& ecs, const AssetCache& assets)
     status_ = "Spawned " + data.name.value;
 }
 
+// return if no selection
+// delete with ecs.erase
+// gameworld handles if mandatory obj
 void LevelEditor::deleteSelected(GameWorld& ecs)
 {
     if (!selected_)
@@ -227,6 +255,9 @@ void LevelEditor::deleteSelected(GameWorld& ecs)
     }
 }
 
+// get scene slot, snapshot using scene title, call saveScene with stored path
+// if fail, keep dirty & original in memory collection
+// if ok, move snapshot into collection slot, clear dirty
 void LevelEditor::save(GameWorld& ecs, SceneCollection& scenes, int index)
 {
     const auto slot = static_cast<std::size_t>(index);
@@ -244,6 +275,8 @@ void LevelEditor::save(GameWorld& ecs, SceneCollection& scenes, int index)
     status_ = "Saved " + scenes.path(slot);
 }
 
+// read current scenes source file, check bunch of stuff if ok
+// if all ok, activate parsed scene, replace collection slot, call sceneChanged & report ok
 void LevelEditor::reload(GameWorld& ecs, AssetCache& assets, SceneCollection& scenes, int index)
 {
     const auto slot = static_cast<std::size_t>(index);
@@ -287,6 +320,7 @@ void LevelEditor::reload(GameWorld& ecs, AssetCache& assets, SceneCollection& sc
     status_ = "Reloaded " + scenes.path(slot);
 }
 
+// this shit IS LONG YOOOOOOOOOOOOOOOOOOOO
 int LevelEditor::drawPanel(GameWorld& ecs, AssetCache& assets, SceneCollection& scenes, int sceneIndex)
 {
     int nextScene = -1;
@@ -371,6 +405,10 @@ int LevelEditor::drawPanel(GameWorld& ecs, AssetCache& assets, SceneCollection& 
 
         if (ImGui::BeginChild("Entities", ImVec2(0, 0), true))
         {
+            // for each scene entity, read snapshot, check name filter
+            // clicking updates selected_
+            // draw icon & text, goal/player have own icons, other box
+            // The list reads data copies each frame. A dedicated Name/role query would be cheaper for large scenes
             for (auto entity : ecs.entities())
             {
                 EntityData data;
@@ -412,6 +450,8 @@ int LevelEditor::drawPanel(GameWorld& ecs, AssetCache& assets, SceneCollection& 
 
     ImGui::End();
 
+    // read selected entity into local EntityData
+    // if selcted 0 or invalid, clear it and show selection instructions
     if (ImGui::Begin("Inspector"))
     {
         EntityData data;
@@ -462,6 +502,11 @@ int LevelEditor::drawPanel(GameWorld& ecs, AssetCache& assets, SceneCollection& 
                 }
             }
 
+            // show player number or goal radius and show that its mandatory
+            // mesh section exists only when data.mesh
+            // meshCombo changes its model key
+            // data.mesh.reset() removes it
+            // for texture - choose path from list, preload into assetcache
             if (data.player || data.goal)
             {
                 if (ImGui::CollapsingHeader("Gameplay role", ImGuiTreeNodeFlags_DefaultOpen))
@@ -537,6 +582,7 @@ int LevelEditor::drawPanel(GameWorld& ecs, AssetCache& assets, SceneCollection& 
                 }
             }
 
+            // auto rotation exists only when compoinent
             if (data.rotation && ImGui::CollapsingHeader("Auto rotation", ImGuiTreeNodeFlags_DefaultOpen))
             {
                 float speed = data.rotation->degreesPerSecond;
@@ -554,6 +600,9 @@ int LevelEditor::drawPanel(GameWorld& ecs, AssetCache& assets, SceneCollection& 
                 }
             }
 
+            // TODO: add automatic reflection over every Flecs component type
+            // rn its hardcoded af
+            // for now update descriptor, parser, serializer, ecs & inspector to add new component
             if (button("Add component", Icon::Plus, "Attach an optional component to this live Flecs entity.", true))
             {
                 ImGui::OpenPopup("Components");
@@ -646,6 +695,7 @@ int LevelEditor::drawPanel(GameWorld& ecs, AssetCache& assets, SceneCollection& 
     return nextScene;
 }
 
+// IFIFIFIFIFIFIFIFIFIFIF
 void LevelEditor::handleShortcuts(GameWorld& ecs, SceneCollection& scenes, int sceneIndex, bool viewportFocused)
 {
     const ImGuiIO& io = ImGui::GetIO();
@@ -689,6 +739,19 @@ void LevelEditor::handleShortcuts(GameWorld& ecs, SceneCollection& scenes, int s
     }
 }
 
+// prepare imguizmo (and my sanity)
+// gets editor camera, id, renderer, current options, img rect, fb dims
+// if scene invalid, clear drag state, reutnr
+// blocked blocks new interactions when mouse no over img, popup open, or when RMB
+// drawing clip rect is scene img
+// save last frame drag status "wasUsing" & reset current status
+// read selected entity.
+// choose operation from tool
+// build same model matrix that renderer uses (entityModelMatrix)
+// build editor view matrix & projection
+// select scene viewports draw list
+// scale is always local
+// world x is global x axis, local x is model
 void LevelEditor::interactViewport(GameWorld& ecs, Renderer& renderer, const AssetCache& assets,
                                    const RenderOptions& options, const SceneViewport& viewport, int width, int height)
 {
@@ -793,6 +856,7 @@ void LevelEditor::interactViewport(GameWorld& ecs, Renderer& renderer, const Ass
         gizmoOver = ImGuizmo::IsOver();
     }
 
+    // to avoid selecting obj behind gizmo arrow
     drawList->PopClipRect();
 
     if (!blocked && !wasUsing && !gizmoUsing_ && !gizmoOver && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
@@ -810,6 +874,8 @@ void LevelEditor::interactViewport(GameWorld& ecs, Renderer& renderer, const Ass
 // TODO: rewrite later into an actually good asset browser
 // a little dogshit, but good enough for now
 // plus duplicates spawn logic because yeah why not, might as well
+// create separate dockable window
+// refresh rescans texture dir
 void LevelEditor::drawAssetBrowser(GameWorld& ecs, AssetCache& assets)
 {
     using namespace EditorWidgets;

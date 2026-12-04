@@ -60,27 +60,41 @@ class LevelEditor
         }
 
     private:
+        // prevent int conversions & name collisions
         enum class Tool
         {
             Move, Rotate, Scale
         };
 
+        // move, rotate, scale
         Tool tool_ = Tool::Move;
 
+        // engine starts in edit mode
         bool active_ = true;
+        // if unsaved changes
         bool dirty_ = false;
+        // ongoing drag
         bool gizmoUsing_ = false;
+        // prefs
         bool localAxes_ = false;
         bool snapping_ = false;
 
+        // full flecs id, 0 is none
         flecs::entity_t selected_ = 0;
+        // separate from ecs players
         CameraPose camera_{};
+        // present during playtest
         std::optional<SceneData> previewBackup_;
+        // records where it came from
         int previewSceneIndex_ = -1;
+        // user feedback
         std::string status_ = "Select an entity or spawn a new one.";
         std::string spawnMesh_ = "cat";
+        // hierarchy names
         char filter_[128]{};
+        // asset names
         char assetFilter_[128]{};
+        // selectable paths
         std::vector<std::string> texturePaths_;
 
         void refreshTextures();

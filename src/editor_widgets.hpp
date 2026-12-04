@@ -3,10 +3,15 @@
 #include <algorithm>
 #include <string>
 
+// helpers
 namespace EditorWidgets
 {
     // Lucide svg artwork packed into a single texture atlas.
     // The fallback glyphs work even if file is missing.
+    // atlas is 4col / 3 row
+    // to get col - index % 4
+    // to get row index / 4
+    // when adding icon, keep enum order & atlas packing consistent
     enum class Icon { Play, Stop, Plus, Minus, Box, Target, User, Image, Save, Trash, Check };
     inline ImTextureID iconAtlas = 0;
 
@@ -23,10 +28,12 @@ namespace EditorWidgets
             const int index = static_cast<int>(icon);
             const float u = static_cast<float>(index % 4) / 4.0f;
             const float v = 1.0f - static_cast<float>(index / 4) / 3.0f;
+            // select one cell & draw it in requested square with tint
             draw->AddImage(iconAtlas, origin, ImVec2(origin.x + size, origin.y + size), ImVec2(u, v), ImVec2(u + 0.25f, v - 1.0f/3.0f), color);
             return;
         }
 
+        // if atlas id is 0, use these
         const float unit = size / 24.0f;
         auto point = [&](float x, float y)
         {
@@ -112,10 +119,15 @@ namespace EditorWidgets
         }
     }
 
+    // cal this right after a widget, if another item, it would attach to that item instead
     inline void tooltip(const char* text)
     {
+        // is item hovered (previous widget)
+        // delay normal avoids flickering
+        // allow when disabled keeps tooltips on disabled controls
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
         {
+            // create tooltip
             ImGui::BeginTooltip();
             ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.0f);
             ImGui::TextUnformatted(text);
@@ -124,6 +136,7 @@ namespace EditorWidgets
         }
     }
 
+    // keep imgui but add icons
     inline bool button(const char* label, Icon icon, const char* help, bool primary = false)
     {
         const float size = ImGui::GetFontSize();
@@ -136,21 +149,35 @@ namespace EditorWidgets
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.36f, 0.27f, 0.64f, 1));
         }
 
+        // create id scope so that multiple buttons with internal name ##iconButton dont conflict
+        // ## hides the visible part of the lable
+        // button width is label text + font size icon + 8 gap + horizontal padding on both sides
         ImGui::PushID(label);
         const bool clicked = ImGui::Button("##iconButton", ImVec2(ImGui::CalcTextSize(label).x + size + 8 + padding.x * 2, 0));
+        // get top left of the actual button
         const ImVec2 min = ImGui::GetItemRectMin();
         const ImU32 textColor = ImGui::GetColorU32(ImGuiCol_Text);
+        // draw icon & text into same window draw list
         drawIcon(ImGui::GetWindowDrawList(), icon, ImVec2(min.x + padding.x, min.y + padding.y), size, textColor);
         ImGui::GetWindowDrawList()->AddText(ImVec2(min.x + padding.x + size + 8, min.y + padding.y), textColor, label);
+        // pop id & 3 colors if they were pushed
         ImGui::PopID();
+
         if (primary)
         {
             ImGui::PopStyleColor(3);
         }
+
+        // then show tooltip
         tooltip(help);
         return clicked;
     }
 
+    // restyled imgui checkbox
+    // changes bg color to purple & checkmark to white
+    // then pass bool pointer to imgui
+    // imgui toggles & returns if changed
+    // restore style colors & attach help
     inline bool checkbox(const char* label, bool* value, const char* help)
     {
         ImGui::PushStyleColor(ImGuiCol_CheckboxSelectedBg, ImVec4(0.43f, 0.32f, 0.73f, 1));
@@ -161,6 +188,9 @@ namespace EditorWidgets
         return changed;
     }
 
+    // make xyz color coded
+    // 0/1/2 for xyz
+    // all three hidden ##value inputs have unique ids
     inline bool xyz(const char* label, float* values, float speed, float minimum = 0, float maximum = 0)
     {
         ImGui::PushID(label);

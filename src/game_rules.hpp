@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <optional>
 
+// AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
 // because pos is xyz and not vec3, gotta use this
 // otherwise if it would be vec3 - return glm::dot(player - goal, player - goal) <= radius * radius;
 inline bool withinGoal(const Position& player, const Position& goal, float radius = 2.0f)

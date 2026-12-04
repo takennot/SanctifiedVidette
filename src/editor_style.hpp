@@ -5,16 +5,22 @@
 // call once after imgui::createContext()
 inline void applyEditorStyle()
 {
+    // take default dark as base
     ImGui::StyleColorsDark();
+
+    // ref to current style
     ImGuiStyle& style = ImGui::GetStyle();
 
     // Spacing and shape.
     style.WindowPadding = ImVec2(12, 12);
     style.FramePadding = ImVec2(8, 5);
+    // separate widgets
     style.ItemSpacing = ImVec2(8, 7);
+    // affects trees
     style.ItemInnerSpacing = ImVec2(6, 5);
     style.CellPadding = ImVec2(8, 5);
     style.IndentSpacing = 18.0f;
+    // round tf out of everything
     style.WindowRounding = 6.0f;
     style.ChildRounding = 5.0f;
     style.FrameRounding = 5.0f;
@@ -24,6 +30,7 @@ inline void applyEditorStyle()
     style.TabRounding = 5.0f;
     style.SelectableRounding = 4.0f;
     style.MenuItemRounding = 4.0f;
+    // thicknesses
     style.WindowBorderSize = 1.0f;
     style.ChildBorderSize = 1.0f;
     style.PopupBorderSize = 1.0f;
@@ -31,16 +38,19 @@ inline void applyEditorStyle()
     style.TabBorderSize = 0.0f;
     style.TabBarBorderSize = 1.0f;
     style.TabBarOverlineSize = 2.0f;
+    // affects split handles
     style.DockingSeparatorSize = 3.0f;
     style.ScrollbarSize = 11.0f;
     style.GrabMinSize = 10.0f;
     style.SeparatorTextBorderSize = 1.0f;
+    // no img round, no img border so that it can fill its panel
     style.ImageRounding = 0.0f;
     style.ImageBorderSize = 0.0f;
+    // I can AA the ui?? xDD
     style.AntiAliasedLines = true;
     style.AntiAliasedFill = true;
 
-    // Convert 0-255 RGB values to imgui 0 - 1 range.
+    // Convert 0 - 255 RGB values to imgui 0 - 1 range.
     const auto rgb = [](int red, int green, int blue, float alpha = 1.0f)
     {
         return ImVec4(red / 255.0f, green / 255.0f, blue / 255.0f, alpha);
@@ -60,9 +70,12 @@ inline void applyEditorStyle()
     const ImVec4 text = rgb(231, 232, 240);
     const ImVec4 mutedText = rgb(146, 151, 167);
 
+    // style colors array
     ImVec4* colors = style.Colors;
 
+    // imguicol_* is an index
     // Text and window surfaces.
+    // assign colors
     colors[ImGuiCol_Text] = text;
     colors[ImGuiCol_TextDisabled] = mutedText;
     colors[ImGuiCol_WindowBg] = panel;

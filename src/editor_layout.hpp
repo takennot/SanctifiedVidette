@@ -9,8 +9,11 @@ struct SceneViewport
 {
     ImVec2 origin{};
     ImVec2 size{};
+    // if img was produced
     bool visible = false;
+    // mouse interaction
     bool hovered = false;
+    // keyboard movement
     bool focused = false;
 };
 

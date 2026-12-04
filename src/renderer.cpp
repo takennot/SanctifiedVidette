@@ -522,6 +522,7 @@ glm::mat4 Renderer::projectionMatrix(int width, int height, const RenderOptions&
     return glm::ortho(-7.0f * aspect, 7.0f * aspect, -7.0f, 7.0f, 0.01f, 160.0f);
 }
 
+// basically, return the id of an entity.
 flecs::entity_t Renderer::pick(int pixelX, int pixelY, int width, int height,
                               const CameraPose& camera, const GameWorld& ecs,
                               const AssetCache& assets, const RenderOptions& options)
@@ -533,7 +534,11 @@ flecs::entity_t Renderer::pick(int pixelX, int pixelY, int width, int height,
 
     gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, pickFramebuffer_);
 
-    // Shift the same full-size viewport so the clicked pixel lands on the 1x1 target.
+    // Shift the same fullsize viewport so the clicked pixel lands on the 1x1 target.
+    // Basically, imagine that scene image is 800x600 & clicked framebuffer pixel is at (400, 300).
+    // Usually, glViewport(0,0,800,600) would map geometry into the entire image.
+    // BUT glViewport(-400,-300,800,600) has the same scale/projection but offsets all window space coords by (-400,-300).
+    // The clicked pixel now maps to (0,0) in the tiny framebuffer.
     gl::glViewport(-pixelX, -pixelY, width, height);
     gl::glDisable(gl::GL_SCISSOR_TEST);
     gl::glDisable(gl::GL_STENCIL_TEST);
@@ -551,8 +556,12 @@ flecs::entity_t Renderer::pick(int pixelX, int pixelY, int width, int height,
 
     const glm::mat4 viewProjection = projectionMatrix(width, height, options) * viewMatrix(camera);
 
+    // submit ids
+    // this is a local lambda that captures its context by ref
     auto drawId = [&](const GPU_Mesh& mesh, const glm::mat4& model, gl::GLuint id)
     {
+        // for each draw, multiply viewProjection by model.
+        // upload matrix & unsigned id, bind the mesh vao & do glDrawElements
         const glm::mat4 mvp = viewProjection * model;
         gl::glUniformMatrix4fv(pickMvp_, 1, gl::GL_FALSE, glm::value_ptr(mvp));
         gl::glUniform1ui(pickId_, id);
@@ -560,9 +569,10 @@ flecs::entity_t Renderer::pick(int pixelX, int pixelY, int width, int height,
         gl::glDrawElements(gl::GL_TRIANGLES, mesh.indexCount, gl::GL_UNSIGNED_INT, nullptr);
     };
 
-    // The floor occludes geometry but is not a selectable entity (ID zero).
+    // floor is submitted with id 0, so it blocks geometry behind it, but cant be selected
     drawId(floor_, glm::mat4(1.0f), 0);
     std::vector<flecs::entity_t> ids{0};
+    // for every submitted visual, take current vector size as temp id, append full flecs entity id & draw
     visitVisuals(ecs, assets, options, cube_, -1,
                  [&](flecs::entity_t entity, const GPU_Mesh& mesh, const glm::mat4& model,
                  glm::vec3, gl::GLuint, bool, bool)
@@ -573,11 +583,15 @@ flecs::entity_t Renderer::pick(int pixelX, int pixelY, int width, int height,
     });
 
     gl::GLuint hit = 0;
+    // this copies int at target pixel into hit
     gl::glReadPixels(0, 0, 1, 1, gl::GL_RED_INTEGER, gl::GL_UNSIGNED_INT, &hit);
+    // restore framebuffer 0, unbind vao, reset viewport
+    // call before ViewportTarget::begin()
     gl::glBindVertexArray(0);
     gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, 0);
     gl::glViewport(0, 0, width, height);
     gl::glUseProgram(0);
 
+    // check index before indexing ids, 0 is no selection
     return hit < ids.size() ? ids[hit] : 0;
 }

@@ -2,18 +2,22 @@
 #include <algorithm>
 #include <iostream>
 
+// allocate once, reallocate when needed
 bool ViewportTarget::resize(int width, int height)
 {
+    // reject zero/negative dimensions
     if (width <= 0 || height <= 0)
     {
         return false;
     }
 
+    // if ready & dimensions match, return
     if (ready_ && width == width_ && height == height_)
     {
         return true;
     }
 
+    // gen obj names
     if (!renderFramebuffer_)
     {
         gl::glGenFramebuffers(1, &renderFramebuffer_);
@@ -67,20 +71,27 @@ bool ViewportTarget::resize(int width, int height)
     return ready_;
 }
 
+// just binds the render target
+// renderer::drawviweport does the setting viewport & clearing buffer
 void ViewportTarget::begin() const
 {
     gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, renderFramebuffer_);
 }
 
+// resolve msaa
 void ViewportTarget::resolve() const
 {
     gl::glDisable(gl::GL_SCISSOR_TEST);
+    // bind multisampled fb for reading
     gl::glBindFramebuffer(gl::GL_READ_FRAMEBUFFER, renderFramebuffer_);
+    // singlesampled fb for draw
     gl::glBindFramebuffer(gl::GL_DRAW_FRAMEBUFFER, resolveFramebuffer_);
+    // copy color samples over matching rectangles
     gl::glBlitFramebuffer(0, 0, width_, height_, 0, 0, width_, height_, gl::GL_COLOR_BUFFER_BIT, gl::GL_NEAREST);
     gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, 0);
 }
 
+// delete each allocated resource & zero ids and dimensions
 void ViewportTarget::shutdown()
 {
     if (texture_)

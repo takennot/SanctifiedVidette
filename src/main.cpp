@@ -482,6 +482,12 @@ int main()
             }
             else
             {
+                // PLAY MODE
+                // CALL ECS UPDATE TO APPLY FRAME MOVE / ROTATION
+                // READ GOAL POS & PLAYER POS
+                // IF REACH GG GO NEXT
+                // IF NO NEXT, GG, GO EDIT
+                // PROGRESS NOT SAVE DISK
                 ecs.update(cmd, settings.render.multiplayer, dt, animationFactor);
                 // Only gameplay can complete a goal;
                 // any active player may reach it.
@@ -525,6 +531,10 @@ int main()
 
         // A scene image may be docked, floating, hidden behind a tab, or resized.
         // Its framebuffer has its own pixel dimensions, independent of the window.
+        // if visible retrieive target widht height
+        // in edit mode copyu renderoptjons
+        // g ijkpu78
+        //
         if (viewport.visible)
         {
             const int sceneWidth = viewportTarget.width();

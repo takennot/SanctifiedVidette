@@ -37,6 +37,9 @@ add_requires("flecs")
 -- instead of "local build = package:version():build()"
 -- should have "local version = package:version()
 -- local build = version and version:build()"
+-- UPD 2: its piss broken, try just imgui & imguizmo by default
+-- if broken, try fix above
+-- if broken anyway, kms
 add_requires("imguizmo b796ac3b861afc6e91ca74e4611effd9c9527367")
 
 add_requireconfs("imguizmo.imgui", {

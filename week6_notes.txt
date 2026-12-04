@@ -7,7 +7,7 @@ editor polish - add more pzazz & oomph: editor_widgets, editor_style, level_edit
 current flow:
 check level_editor.png
 
-GameWorld owns live components in Flecs. entities_ is a vector of ids used for scene lifetime. It is not a vector of all component data.
+GameWorld owns live components in Flecs. entities_ is a vector of ids used for scene lifetime.
 SceneCollection owns parsed descriptions & source paths. It changes after a successful save or reload.
 LevelEditor owns camera pose, selected flecs id, dirty flag, ui settings & temp playtest backup. It reads copies of components & commits edits to the real world.
 AssetCache owns the reusable meshes & texture gpu resources. Components only refer to them by name / paths. Deleting a scene entity does not delete the cached mesh shared by others.
@@ -20,3 +20,63 @@ ray cast feels unreliable + gotta do the bounding boxes bs
 reading color at mouse coord also feels weird.
 SO. We draw the same geometry into an int framebuffer, using a distinct unsigned int id for each submitted visual.
 depth testing chooses the closest visible fragment. The renderer reads one int from the clicked pixel & maps it back to the full flecs id.
+
+
+if questions:
+
+wtf is a difference from week 5?
+none, it just can edit & save ecs now
+
+Why remove texture from render queue?
+im stupid thats why
+
+Difference between Texture{"none"} and removing Texture?
+first one is component but no texture, latter uses mesh def
+
+How does removing Rotation stop behavior?
+query want orient + rot, so next update no longer matches the entity.
+
+Why do I still keep player & goal?
+im lazy, will be non-mandatory eventually
+
+Why validate serialized text before writing it?
+I dont trust it
+
+Why use temp file?
+I dont trust it
+
+What happens when save succeeds?
+its saved.
+
+Why not read the normal rendered RGB pixel to pick an object?
+RGB is lighting/textures/shadows/MSAA etc etc, not identity.
+Separate int shader writes a known id.
+Depth test chooses nearest fragment and floor writes id zero.
+
+How does one pixel represent the click in a full scene?
+Keep full viewport width/height and shift its origin by negative clicked pixel coordinates.
+That pixel maps to the 1x1 framebuffer's (0,0). Projection is same.
+
+Why map a temporary integer to flecs id?
+GPU int attachment is apparently 32 bits, flecs ids can contain more bits (allegedly).
+A table maps temporary draw ids to full ids.
+Zero is reserved for empty/floor.
+
+Why do you still use dogshit fake shadows?
+Too lazy to remove them, will happen eventually
+
+Why call imgui::image before drawing the scene?
+It queues a draw command with a texture id;
+backend samples it later, after scene rendering and resolve.
+This lets ui determine the panel's size first.
+
+Why not call DockBuilder every frame?
+It would reset the ayout every frame.
+
+How are gizmos synchronized with rendering?
+Same camera/view/projection and shared entity model matrix.
+ImGuizmo modifies the model matrix. Decompose and commit selected operation to ECS.
+Renderer draws updated data afterward.
+
+Where flecs::system?
+Doesnt exist
