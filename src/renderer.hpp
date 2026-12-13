@@ -4,31 +4,23 @@
 
 #include "asset_cache.hpp"
 #include "ecs_world.hpp"
-
-// moved render settings to a struct here.
-// mostly so I can just pass 1 struct instead of 1000 separate args.
-struct RenderOptions
-{
-    bool multiplayer = true;
-    bool textures = true;
-    bool showNormals = false;
-    bool shadows = true;
-    bool perspective = true;
-    bool cullFaces = false;
-    // 0 front, 1 back, 2 both
-    int faceCullMode = 1;
-    // 0 fill, 1 lines, 2 points
-    int polygonMode = 0;
-    bool customLoader = false;
-    float fovDegrees = 70.0f;
-    glm::vec3 lightDirection{-0.5f, 0.9f, 0.7f};
-};
+#include "shader_reload.hpp"
+#include "game_settings.hpp"
 
 class Renderer
 {
     public:
         // create shader program & gpu resources once
-        bool initialize();
+        bool initialize(AssetCache& assets);
+        // check dependencies & try rebuild dirty shader programs
+        void pollShaders();
+
+        // return latest reload message for imgui
+        const std::string& reloadStatus() const
+        {
+            return reloadStatus_;
+        }
+
         // draw a player's view into one window rectangle
         // args:
         // xy - lower left origin of that window rectangle in framebuffer pixels.
@@ -61,6 +53,11 @@ class Renderer
         void drawAvatar(const CameraPose& other, int playerIndex, bool shadow, const RenderOptions& options);
         // draw goal?... you know
         void drawGoal(const Position& goal, bool shadow, const RenderOptions& options);
+
+        // probably shouldn't hard code but have no time
+        ShaderDependencies worldShaders_{"shaders/a5.vert", "shaders/a5.frag"};
+        ShaderDependencies pickShaders_{"shaders/editor_pick.vert", "shaders/editor_pick.frag"};
+        std::string reloadStatus_ = "Shaders ready";
 
         gl::GLuint pickProgram_ = 0;
         gl::GLuint pickFramebuffer_ = 0;

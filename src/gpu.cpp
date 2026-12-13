@@ -208,7 +208,7 @@ namespace
     }
 
     // use stb_image to read img from disk, create opengl texture, return id
-    gl::GLuint loadTexture(const std::string& path)
+    bool reloadTexture(gl::GLuint texture, const std::string& path)
     {
         // obj vt (0,0) is bottom-left
         // img usually starts top-left
@@ -220,13 +220,21 @@ namespace
         // check img
         if (!pixels || width <= 0 || height <= 0)
         {
-            std::cerr << "Texture error: " << path << ": " << stbi_failure_reason() << '\n';
+            std::cerr << "Texture error: " << path << ": " << (stbi_failure_reason() ? stbi_failure_reason() : "invalid image") << '\n';
             stbi_image_free(pixels);
-            return createFallbackTexture();
+            return false;
         }
 
-        gl::GLuint texture = 0;
-        gl::glGenTextures(1, &texture);
+        gl::GLint maximumSize = 0;
+        gl::glGetIntegerv(gl::GL_MAX_TEXTURE_SIZE, &maximumSize);
+
+        if (width > maximumSize || height > maximumSize)
+        {
+            std::cerr << "Texture exceeds GL_MAX_TEXTURE_SIZE: " << path << '\n';
+            stbi_image_free(pixels);
+            return false;
+        }
+
         gl::glBindTexture(gl::GL_TEXTURE_2D, texture);
         gl::glTexImage2D(gl::GL_TEXTURE_2D, 0, gl::GL_RGBA8, width, height, 0, gl::GL_RGBA, gl::GL_UNSIGNED_BYTE, pixels);
         // distant objs avoid excessive aliasing
@@ -242,7 +250,22 @@ namespace
         // opengl has its own copy atp, so free the img
         stbi_image_free(pixels);
 
-        return texture;
+        return true;
+    }
+
+    gl::GLuint loadTexture(const std::string& path)
+    {
+        gl::GLuint texture = 0;
+        gl::glGenTextures(1, &texture);
+
+        if (reloadTexture(texture, path))
+        {
+            return texture;
+        }
+
+        destroyTexture(texture);
+
+        return createFallbackTexture();
     }
 
     void destroyTexture(gl::GLuint& texture)

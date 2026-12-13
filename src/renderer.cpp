@@ -94,9 +94,9 @@ namespace
     }
 }
 
-bool Renderer::initialize()
+bool Renderer::initialize(AssetCache& assets)
 {
-    program_ = createProgram("shaders/a5.vert", "shaders/a5.frag");
+    program_ = createProgram(worldShaders_.vertexPath, worldShaders_.fragmentPath);
 
     if (!program_)
     {
@@ -106,10 +106,10 @@ bool Renderer::initialize()
     uniforms_ = findUniforms(program_);
     floor_ = uploadMesh(makeFloor());
     cube_ = uploadMesh(boxMesh());
-    floorTexture_ = loadTexture("assets/textures/trak_tile_y.jpg");
+    floorTexture_ = assets.loadOrGetTexture("assets/textures/trak_tile_y.jpg");
 
     // One pixel int framebuffer for very precise object picking.
-    pickProgram_ = createProgram("shaders/editor_pick.vert", "shaders/editor_pick.frag");
+    pickProgram_ = createProgram(pickShaders_.vertexPath, pickShaders_.fragmentPath);
 
     if (!pickProgram_)
     {
@@ -146,6 +146,64 @@ bool Renderer::initialize()
     }
 
     return ready && floor_.vao != 0 && cube_.vao != 0;
+}
+
+// Called before the frame draws anything
+void Renderer::pollShaders()
+{
+    // if new compiled is ok - get new uniform locations, delete old program, use new
+    // if not ok - print error, discard new, keep old
+    // dirty clears on both
+    auto reload = [&](ShaderDependencies& sources, gl::GLuint& program, bool picking)
+    {
+        sources.poll();
+
+        if (!sources.consumeDirty())
+        {
+            return;
+        }
+
+        std::cerr << "Reloading shader program: " << sources.vertexPath << " + " << sources.fragmentPath << '\n';
+
+        const gl::GLuint replacement = createProgram(sources.vertexPath, sources.fragmentPath);
+
+        if (!replacement)
+        {
+            reloadStatus_ = "Shader reload failed: " + sources.fragmentPath + " (old program kept; see console)";
+            return;
+        }
+
+        // Uniform locations belong to the newly linked program, not the old one.
+        if (picking)
+        {
+            const auto mvp = gl::glGetUniformLocation(replacement, "uMVP");
+            const auto id = gl::glGetUniformLocation(replacement, "uObjectId");
+
+            if (mvp < 0 || id < 0)
+            {
+                gl::glDeleteProgram(replacement);
+                reloadStatus_ = "Picking shader missing required uniforms; old program kept";
+                std::cerr << reloadStatus_ << '\n';
+                return;
+            }
+
+            pickMvp_ = mvp;
+            pickId_ = id;
+        }
+        else
+        {
+            uniforms_ = findUniforms(replacement);
+        }
+
+        gl::glUseProgram(0);
+        gl::glDeleteProgram(program);
+
+        program = replacement;
+        reloadStatus_ = "Reloaded " + sources.fragmentPath;
+    };
+
+    reload(worldShaders_, program_, false);
+    reload(pickShaders_, pickProgram_, true);
 }
 
 // Use the same geometry for the visible scene and the integer id picking pass.
@@ -497,7 +555,8 @@ void Renderer::shutdown()
         gl::glDeleteTextures(1, &pickColor_);
     }
 
-    destroyTexture(floorTexture_);
+    // The AssetCache owns the floor texture now.
+    floorTexture_ = 0;
     destroyMesh(cube_);
     destroyMesh(floor_);
 

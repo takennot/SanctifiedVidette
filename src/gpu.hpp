@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mesh_data.hpp"
+#include <string>
 #include <glbinding/gl/types.h>
 #include <glm/glm.hpp>
 
@@ -34,6 +35,9 @@ GPU_Mesh uploadMesh(const MeshData& data);
 void destroyMesh(GPU_Mesh& mesh);
 
 gl::GLuint loadTexture(const std::string& path);
+
+// Preserve texture identity (including ImGui references) on reload.
+bool reloadTexture(gl::GLuint texture, const std::string& path);
 
 void destroyTexture(gl::GLuint& texture);
 
