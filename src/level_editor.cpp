@@ -68,6 +68,25 @@ namespace
 // start from p1 camera pose + offset
 // refresh texture paths
 // this is called after intitial activation, edit mode scene changes & successful reload
+EditorSession LevelEditor::captureSession() const
+{
+    return {active_, dirty_, camera_, previewBackup_, previewSceneIndex_};
+}
+
+void LevelEditor::restoreSession(const EditorSession& state)
+{
+    active_ = state.active;
+    dirty_ = state.dirty;
+    camera_ = state.camera;
+    previewBackup_ = state.previewBackup;
+    previewSceneIndex_ = state.previewSceneIndex;
+    // restoring a scene creates new entity IDs
+    selected_ = 0;
+    gizmoUsing_ = false;
+    status_ = "Session restored";
+    refreshTextures();
+}
+
 void LevelEditor::sceneChanged(const GameWorld& ecs)
 {
     selected_ = 0;

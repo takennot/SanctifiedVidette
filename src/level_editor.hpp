@@ -3,6 +3,7 @@
 #include "renderer.hpp"
 #include "editor_layout.hpp"
 #include "scene.hpp"
+#include "session_state.hpp"
 
 #include <optional>
 #include <string>
@@ -32,6 +33,10 @@ class LevelEditor
             return camera_;
         }
 
+        // copy editor current state to EditorSession struct
+        EditorSession captureSession() const;
+        // restore edito camera, mode, og playtest backup. Clear selection & gizmo
+        void restoreSession(const EditorSession& state);
         void sceneChanged(const GameWorld& ecs);
         void toggle(GameWorld& ecs, const SceneCollection& scenes, int& sceneIndex);
         const SceneData& playScene(const SceneCollection& scenes, int index) const;
