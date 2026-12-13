@@ -1,5 +1,5 @@
 set_project("SanctifiedVidette")
-set_version("0.6.0")
+set_version("0.7.0")
 
 set_languages("c++20")
 
@@ -50,11 +50,12 @@ add_requireconfs("imguizmo.imgui", {
 
 target("SanctifiedVidette")
     set_kind("binary")
-    -- xmake run edits the project scenes, not the build copies
-    set_rundir(os.projectdir())
     add_files("src/*.cpp")
     add_packages("glfw", "glbinding", "imgui", "glm", "tinyobjloader", "stb", "flecs", "imguizmo")
     add_defines("GLFW_INCLUDE_NONE")
+    if is_plat("linux") then
+        add_syslinks("dl")
+    end
 
     if is_plat("windows") then
         -- keep windows min/max macros from colliding with std::min/std::max
@@ -72,7 +73,6 @@ target("SanctifiedVidette")
         os.cp(path.join(os.projectdir(), "assets", "*"), assetsdir)
         local scenesdir = path.join(target:targetdir(), "scenes")
         os.mkdir(scenesdir)
-        -- Directly launching the exe uses these copies
         for _, source in ipairs(os.files(path.join(os.projectdir(), "scenes", "*.cyno"))) do
             local destination = path.join(scenesdir, path.filename(source))
             if not os.isfile(destination) then
@@ -80,3 +80,19 @@ target("SanctifiedVidette")
             end
         end
     end)
+target_end()
+
+target("player-logic")
+    set_kind("shared")
+    set_default(true)
+set_targetdir("$(buildir)/$(plat)/$(arch)/$(mode)/hotreload")
+    add_files("hot_code/player_logic.cpp")
+    add_includedirs("src")
+    if is_plat("windows") then
+        set_filename("player_logic.dll")
+    elseif is_plat("macosx") then
+        set_filename("player_logic.dylib")
+    else
+        set_filename("player_logic.so")
+    end
+target_end()
