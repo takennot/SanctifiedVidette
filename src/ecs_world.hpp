@@ -1,6 +1,7 @@
 #pragma once
 #include "scene.hpp"
 #include "player.hpp"
+#include "player_logic_api.hpp"
 #include <flecs.h>
 #include <array>
 #include <vector>
@@ -28,7 +29,7 @@ class GameWorld
         // copy spawn data back to existing player components
         void resetPlayers(const SceneData& scene);
         // movement & rotation
-        void update(const FrameCommands& commands, bool multiplayer, float dt, float animationFactor);
+        void update(const FrameCommands& commands, bool multiplayer, float dt, float animationFactor, PlayerLogicFunction logic = nullptr);
         // get snapshot of one player's position & orientation
         CameraPose camera(int index) const;
         // get goal coords

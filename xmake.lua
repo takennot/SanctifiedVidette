@@ -85,7 +85,7 @@ target_end()
 target("player-logic")
     set_kind("shared")
     set_default(true)
-set_targetdir("$(buildir)/$(plat)/$(arch)/$(mode)/hotreload")
+set_targetdir("$(builddir)/$(plat)/$(arch)/$(mode)/hotreload")
     add_files("hot_code/player_logic.cpp")
     add_includedirs("src")
     if is_plat("windows") then

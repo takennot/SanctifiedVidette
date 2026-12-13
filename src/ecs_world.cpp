@@ -85,7 +85,6 @@ void GameWorld::update(const FrameCommands& commands, bool multiplayer, float dt
             logic(&state, &input);
 
             position = {state.x, state.y, state.z};
-
             orientation.yaw = state.yaw;
             orientation.pitch = state.pitch;
         }
