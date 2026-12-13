@@ -61,7 +61,7 @@ void GameWorld::resetPlayers(const SceneData& scene)
     });
 }
 
-void GameWorld::update(const FrameCommands& commands, bool multiplayer, float dt, float animationFactor)
+void GameWorld::update(const FrameCommands& commands, bool multiplayer, float dt, float animationFactor, PlayerLogicFunction logic)
 {
     // Player movement system. Input is device-independent; P2 sleeps in solo mode.
     // Update each player using their input commands.
@@ -75,7 +75,24 @@ void GameWorld::update(const FrameCommands& commands, bool multiplayer, float dt
 
         const PlayerCommand& command = commands.player[player.index];
 
-        updatePlayer(position, orientation, command, dt);
+        if (logic)
+        {
+            PlayerLogicState state{position.x, position.y, position.z, orientation.yaw, orientation.pitch};
+
+            const PlayerLogicInput input{command.forward, command.right, command.up, command.lookYaw,
+                                         command.lookPitch, dt, command.sprint ? 1u : 0u};
+
+            logic(&state, &input);
+
+            position = {state.x, state.y, state.z};
+
+            orientation.yaw = state.yaw;
+            orientation.pitch = state.pitch;
+        }
+        else
+        {
+            updatePlayer(position, orientation, command, dt);
+        }
     });
 
     // Rotation system. Runs ONCE per frame, never per viewport or shadow pass.

@@ -20,6 +20,7 @@
 #include <vector>
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 #include "asset_cache.hpp"
 #include "debug_ui.hpp"
@@ -33,6 +34,8 @@
 #include "editor_style.hpp"
 #include "editor_widgets.hpp"
 #include "game_rules.hpp"
+#include "code_reload.hpp"
+#include "runtime_session.hpp"
 #include <filesystem>
 
 // todo:
@@ -118,10 +121,12 @@ int main()
     // glbinding provides access to OpenGL functions
     glbinding::initialize(glfwGetProcAddress);
 
+    AssetCache assets;
     Renderer renderer;
 
-    if (!renderer.initialize())
+    if (!renderer.initialize(assets))
     {
+        assets.clear();
         renderer.shutdown();
         glfwDestroyWindow(window);
         glfwTerminate();
@@ -129,7 +134,6 @@ int main()
     }
 
     // cache of models
-    AssetCache assets;
     registerModels(assets);
     SceneCollection scenes;
     std::string sceneError;
@@ -283,6 +287,10 @@ int main()
     editor.sceneChanged(ecs);
     std::string displayedSceneName = scenes.at(sceneIndex).name;
     double lastTime = glfwGetTime();
+    double nextReloadCheck = lastTime;
+    CodeReload codeReload;
+    RuntimeSession runtime;
+    InputRecording& tape = runtime.tape();
 
     // frame order
     // Poll glfw events
@@ -307,6 +315,21 @@ int main()
         const float dt = std::clamp(static_cast<float>(now - lastTime), 0.0f, 0.05f);
         lastTime = now;
 
+        // Safe reload boundary: no rendering or ECS query is in progress.
+        if (now >= nextReloadCheck)
+        {
+            nextReloadCheck = now + 0.25;
+
+            assets.pollChanges();
+            renderer.pollShaders();
+
+            // Replay must use the same gameplay code as the recording.
+            if (!tape.busy())
+            {
+                codeReload.poll();
+            }
+        }
+
         // imgui
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
@@ -314,6 +337,13 @@ int main()
         ImGuizmo::BeginFrame();
 
         const bool toolbarToggle = drawDockspace(editor.active(), editor.dirty(), scenes.at(sceneIndex).name.c_str(), ecs.entityCount());
+
+        const bool sessionRestored = runtime.draw(ecs, editor, scenes, sceneIndex, settings, assets, renderer, codeReload);
+
+        if (sessionRestored)
+        {
+            inputs.releaseMouse(window);
+        }
 
         // Play mode disables editor changes.
         if (editor.active())
@@ -416,15 +446,16 @@ int main()
             ImGui::EndPopup();
         }
 
-        if (requests.toggleMultiplayer && !editor.active())
+        if (requests.toggleMultiplayer && !editor.active() && !tape.replaying() && !tape.paused() && !sessionRestored)
         {
             settings.render.multiplayer = !settings.render.multiplayer;
         }
 
-        bool toggledEditor = requests.toggleEditor || toolbarToggle;
+        bool toggledEditor = !sessionRestored && (requests.toggleEditor || toolbarToggle);
 
         if (toggledEditor)
         {
+            tape.stop();
             editor.toggle(ecs, scenes, sceneIndex);
             inputs.releaseMouse(window);
 
@@ -442,7 +473,7 @@ int main()
         // save the new scene index
         // call applyscene
         // release mouse capture just in case
-        if (!toggledEditor && nextScene >= 0 && nextScene < static_cast<int>(scenes.count()) && nextScene != sceneIndex)
+        if (!sessionRestored && !tape.busy() && !toggledEditor && nextScene >= 0 && nextScene < static_cast<int>(scenes.count()) && nextScene != sceneIndex)
         {
             if (editor.active() && editor.dirty())
             {
@@ -464,14 +495,14 @@ int main()
 
         // maybe move this after player update, otherwise they theoretically can move during the same frame if moving key was held.
         // but who cares
-        if (ui.resetPlayers && !editor.active())
+        if (ui.resetPlayers && !editor.active() && !tape.busy() && !sessionRestored && !toggledEditor)
         {
             ecs.resetPlayers(editor.playScene(scenes, sceneIndex));
         }
 
         const float animationFactor = settings.animate ? settings.animationSpeed * (settings.reverseAnimation ? -1.0f : 1.0f) : 0.0f;
 
-        if (!toggledEditor)
+        if (!toggledEditor && !sessionRestored && !tape.paused())
         {
             if (editor.active())
             {
@@ -488,7 +519,27 @@ int main()
                 // IF REACH GG GO NEXT
                 // IF NO NEXT, GG, GO EDIT
                 // PROGRESS NOT SAVE DISK
-                ecs.update(cmd, settings.render.multiplayer, dt, animationFactor);
+                RecordedFrame frame{cmd, dt, animationFactor, settings.render.multiplayer,
+                                    settings.animate, settings.reverseAnimation, settings.animationSpeed};
+                if (tape.replaying())
+                {
+                    // The recorded dt and commands replace live input. The goal system below is still executed normally.
+                    if (const auto recorded = tape.next())
+                    {
+                        frame = *recorded;
+                    }
+
+                    settings.render.multiplayer = frame.multiplayer;
+                    settings.animate = frame.animate;
+                    settings.reverseAnimation = frame.reverseAnimation;
+                    settings.animationSpeed = frame.animationSpeed;
+                }
+                else if (tape.recording())
+                {
+                    tape.append(frame);
+                }
+
+                ecs.update(frame.commands, frame.multiplayer, frame.dt, frame.animationFactor, codeReload.function());
                 // Only gameplay can complete a goal;
                 // any active player may reach it.
                 const Position goal = ecs.goalPosition();
@@ -509,12 +560,15 @@ int main()
                     else
                     {
                         // At the last level, restore the original editing snapshot.
+                        tape.stop();
                         editor.toggle(ecs, scenes, sceneIndex);
                         editor.setStatus("Final goal reached. Playtest complete!");
                         lastAction = "All levels completed";
                         toggledEditor = true;
                     }
                 }
+
+                tape.finishFrame();
             }
         }
 
@@ -549,7 +603,7 @@ int main()
                 editorOptions.showNormals = false;
                 editorOptions.textures = true;
 
-                if (!toggledEditor)
+                if (!toggledEditor && !sessionRestored)
                 {
                     editor.interactViewport(ecs, renderer, assets, editorOptions, viewport, sceneWidth, sceneHeight);
                     editor.handleShortcuts(ecs, scenes, sceneIndex, sceneFocused);
@@ -581,7 +635,7 @@ int main()
         {
             editor.cancelViewportInteraction();
 
-            if (editor.active() && !toggledEditor)
+            if (editor.active() && !toggledEditor && !sessionRestored)
             {
                 editor.handleShortcuts(ecs, scenes, sceneIndex, false);
             }
