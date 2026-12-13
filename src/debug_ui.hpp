@@ -1,21 +1,13 @@
 #pragma once
 
 #include "asset_cache.hpp"
+#include "game_settings.hpp"
 #include "input.hpp"
 #include "renderer.hpp"
 #include "scene.hpp"
 #include "player.hpp"
 #include <array>
 #include <string>
-
-struct GameSettings
-{
-    RenderOptions render;
-    bool gamepadForP2 = true;
-    bool animate = true;
-    bool reverseAnimation = false;
-    float animationSpeed = 1.0f;
-};
 
 struct UiActions
 {

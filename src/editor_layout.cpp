@@ -103,6 +103,7 @@ bool drawDockspace(bool editing, bool dirty, const char* sceneName, std::size_t 
         ImGui::DockBuilderDockWindow("Scene Viewport", center);
         ImGui::DockBuilderDockWindow("Inspector", right);
         ImGui::DockBuilderDockWindow("Sanctified Vidette", debug);
+        ImGui::DockBuilderDockWindow("Runtime / Hot Reload", debug);
         // complete
         ImGui::DockBuilderFinish(dockspace);
     }
